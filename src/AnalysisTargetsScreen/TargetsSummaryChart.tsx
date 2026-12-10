@@ -163,6 +163,10 @@ const TargetsSummaryChart: React.FC<Props> = ({
     ? TABLET_LANDSCAPE_COLLECTION_HEIGHT
     : TABLET_PORTRAIT_COLLECTION_HEIGHT;
   const libraryBaseRows = Math.ceil(4 / topGridColumnCount);
+  // There are only four health attributes, so they never use more than two columns: a 2 x 2 grid instead of
+  // three cards and a lone fourth on medium-width screens.
+  const metricGridColumnCount = Math.min(topGridColumnCount, 2);
+  const metricBaseRows = Math.ceil(4 / metricGridColumnCount);
   const [expanded, setExpanded] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
   const [metricEdit, setMetricEdit] = useState<MetricEditTarget | null>(null);
@@ -466,8 +470,8 @@ const TargetsSummaryChart: React.FC<Props> = ({
   );
   const metricGridLayout = getAdaptiveGridLayout(
     metricRows.length,
-    topGridColumnCount,
-    libraryBaseRows,
+    metricGridColumnCount,
+    metricBaseRows,
     topGroupWidth,
     MIN_CARD_WIDTH,
     isTabletLayout ? tabletTopCardHeight : BASE_CARD_HEIGHT,
@@ -706,7 +710,7 @@ const TargetsSummaryChart: React.FC<Props> = ({
         {sectionTitle("Health Attributes", counts.metrics, allMetricsSelected ? 0 : selectedMetrics.length)}
       </View>
       {!hasData ? (
-        unavailableOrSkeleton("Attribute data unavailable.", metricGridLayout, libraryBaseRows, topGridColumnCount, "summary-metric-skeleton")
+        unavailableOrSkeleton("Attribute data unavailable.", metricGridLayout, metricBaseRows, metricGridColumnCount, "summary-metric-skeleton")
       ) : metricRows.length === 0 ? (
         nothingUnhealthy("All health attributes are within target, so they are hidden.")
       ) : (

@@ -386,7 +386,7 @@ test("summary gauge grids wrap responsively on tablet, mobile, and wide desktop"
   assert.deepEqual(
     [...document.querySelectorAll('[data-testid^="summary-metric-row-"]')]
       .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit "])').length),
-    [3, 1],
+    [2, 2],
   );
   await act(async () => tabletRoot.unmount());
 
