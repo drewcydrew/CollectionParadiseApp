@@ -1,0 +1,1356 @@
+import React, { useState, useEffect } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  ActivityIndicator,
+  useWindowDimensions,
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { useTheme } from "../context/ThemeContext";
+import { lightColours } from "../styles/colours";
+import {
+  ResultsPercentageResponse,
+  LibraryPercentage,
+  CollectionPercentage,
+} from "../api/resultsPercentage";
+
+type MetricMode = "percentage" | "turnover" | "onLoan";
+
+interface MetricItem {
+  matchingItems: number;
+  matchingItemsIncludingLost?: number;
+  totalItems: number;
+  totalCheckouts?: number;
+  onLoan?: number;
+  onShelf?: number;
+}
+
+const computeMetricValue = (item: MetricItem, mode: MetricMode): number => {
+  switch (mode) {
+    case "turnover": {
+      const denominator = item.matchingItemsIncludingLost ?? item.totalItems;
+      return denominator > 0 ? (item.totalCheckouts ?? 0) / denominator : 0;
+    }
+    case "onLoan": {
+      const total = (item.onLoan ?? 0) + (item.onShelf ?? 0);
+      return total > 0 ? ((item.onLoan ?? 0) / total) * 100 : 0;
+    }
+    case "percentage":
+    default:
+      return item.totalItems > 0
+        ? (item.matchingItems / item.totalItems) * 100
+        : 0;
+  }
+};
+
+const formatMetricValue = (value: number, mode: MetricMode): string => {
+  if (mode === "turnover") return value.toFixed(1);
+  return `${value.toFixed(1)}%`;
+};
+
+interface AnalysisTargetsPercentageChartProps {
+  data: ResultsPercentageResponse | null;
+  loading: boolean;
+  error: string | null;
+  title: string;
+  subtitle?: string;
+  greenThreshold: number;
+  orangeThreshold: number;
+  metricMode?: MetricMode;
+  higherIsBetter?: boolean;
+  maxBarScale?: number;
+  onExport?: () => void;
+  isExporting?: boolean;
+  captureViewRef?: React.RefObject<View>;
+  onExportPng?: () => void;
+  isExportingPng?: boolean;
+  onExportCsv?: () => void;
+  isExportingCsv?: boolean;
+}
+
+const AnalysisTargetsPercentageChart: React.FC<
+  AnalysisTargetsPercentageChartProps
+> = ({
+  data,
+  loading,
+  error,
+  title,
+  subtitle,
+  greenThreshold,
+  orangeThreshold,
+  metricMode = "percentage",
+  higherIsBetter = false,
+  maxBarScale = 100,
+  onExport,
+  isExporting = false,
+  captureViewRef,
+  onExportPng,
+  isExportingPng = false,
+  onExportCsv,
+  isExportingCsv = false,
+}) => {
+  const [isExpanded, setIsExpanded] = useState(true);
+  const [hoveredHeader, setHoveredHeader] = useState(false);
+  const [hoveredLibrarySort, setHoveredLibrarySort] = useState(false);
+  const [hoveredCollectionSort, setHoveredCollectionSort] = useState(false);
+  const [hoveredLibraryRow, setHoveredLibraryRow] = useState<string | null>(
+    null,
+  );
+  const [hoveredCollectionRow, setHoveredCollectionRow] = useState<
+    string | null
+  >(null);
+  const [hoveredClear, setHoveredClear] = useState(false);
+  const [hoveredExport, setHoveredExport] = useState(false);
+<<<<<<< HEAD
+=======
+  const [focusedHeader, setFocusedHeader] = useState(false);
+  const [focusedLibrarySort, setFocusedLibrarySort] = useState(false);
+  const [focusedCollectionSort, setFocusedCollectionSort] = useState(false);
+  const [focusedLibraryRow, setFocusedLibraryRow] = useState<string | null>(
+    null,
+  );
+  const [focusedCollectionRow, setFocusedCollectionRow] = useState<
+    string | null
+  >(null);
+  const [focusedClear, setFocusedClear] = useState(false);
+  const [focusedExport, setFocusedExport] = useState(false);
+>>>>>>> main
+
+  // ── sort order state ──────────────────────────────────────────────────────
+  const [libSortOrder, setLibSortOrder] = useState<"desc" | "asc">("desc");
+  const [colSortOrder, setColSortOrder] = useState<"desc" | "asc">("desc");
+
+  // ── cross-filter selection state ─────────────────────────────────────────
+  const [selectedLibraryCodes, setSelectedLibraryCodes] = useState<string[]>(
+    [],
+  );
+  const [selectedCollectionCodes, setSelectedCollectionCodes] = useState<
+    string[]
+  >([]);
+
+  // Reset selections whenever data changes (new search results)
+  useEffect(() => {
+    setSelectedLibraryCodes([]);
+    setSelectedCollectionCodes([]);
+  }, [data]);
+
+  const toggleLibrarySelection = (code: string) => {
+    setSelectedLibraryCodes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code],
+    );
+  };
+
+  const toggleCollectionSelection = (code: string) => {
+    setSelectedCollectionCodes((prev) =>
+      prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code],
+    );
+  };
+
+  const clearSelections = () => {
+    setSelectedLibraryCodes([]);
+    setSelectedCollectionCodes([]);
+  };
+
+  const hasSelection =
+    selectedLibraryCodes.length > 0 || selectedCollectionCodes.length > 0;
+
+  const { colours } = useTheme();
+  const themedStyles = styles(colours);
+<<<<<<< HEAD
+=======
+  const pointerCursorStyle = { cursor: "pointer" } as any;
+>>>>>>> main
+  const { width: screenWidth } = useWindowDimensions();
+  const useSideBySide = screenWidth >= 600;
+
+  const toggleExpanded = () => setIsExpanded((prev) => !prev);
+
+  // ── color logic ───────────────────────────────────────────────────────────
+  // Traffic-light colors are fixed regardless of theme so bar charts remain
+  // immediately readable across all colour schemes (including monochromatic).
+  const TRAFFIC_GREEN = "#2E9E5B"; // Green  — good / target achieved
+  const TRAFFIC_AMBER = "#E8A838"; // Amber  — approaching threshold
+  const TRAFFIC_RED = "#D93025"; // Red    — at risk / over threshold
+
+  const getBarColor = (value: number, t1: number, t2: number): string => {
+    if (higherIsBetter) {
+      if (value > t1) return TRAFFIC_GREEN;
+      if (value > t2) return TRAFFIC_AMBER;
+      return TRAFFIC_RED;
+    }
+    if (value < t1) return TRAFFIC_GREEN;
+    if (value < t2) return TRAFFIC_AMBER;
+    return TRAFFIC_RED;
+  };
+
+  const formatCount = (matching: number, total: number): string =>
+    `${matching.toLocaleString()} / ${total.toLocaleString()}`;
+
+  const formatCountForMetric = (item: MetricItem, mode: MetricMode): string => {
+    if (mode === "onLoan") {
+      return formatCount(item.onLoan ?? 0, item.totalItems);
+    }
+    if (mode === "turnover") {
+      return formatCount(
+        item.totalCheckouts ?? 0,
+        item.matchingItemsIncludingLost ?? item.totalItems,
+      );
+    }
+    return formatCount(item.matchingItems, item.totalItems);
+  };
+
+  // ── bar row renderer ───────────────────────────────────────────────────────
+  const renderBarRow = (
+    label: string,
+    metricValue: number,
+    matchingItems: number,
+    totalItems: number,
+    t1: number,
+    t2: number,
+    isOverall?: boolean,
+    highlighted?: boolean,
+    dimmed?: boolean,
+  ) => {
+    const barColor = getBarColor(metricValue, t1, t2);
+    const clamped = Math.min(
+      Math.max((metricValue / maxBarScale) * 100, 0),
+      100,
+    );
+    return (
+      <View
+        style={[
+          themedStyles.barRow,
+          isOverall && themedStyles.barRowOverall,
+          highlighted && themedStyles.barRowHighlighted,
+          dimmed && themedStyles.barRowDimmed,
+        ]}
+        key={label}
+      >
+        <Text
+          style={[
+            themedStyles.barLabel,
+            isOverall && themedStyles.barLabelOverall,
+            highlighted && themedStyles.barLabelHighlighted,
+          ]}
+          numberOfLines={1}
+        >
+          {label}
+        </Text>
+        <View style={themedStyles.barTrack}>
+          <View
+            style={[
+              themedStyles.barFill,
+              {
+                width: `${clamped}%` as any,
+                backgroundColor: barColor,
+              },
+            ]}
+          />
+        </View>
+        <Text style={[themedStyles.percentageText, { color: barColor }]}>
+          {formatMetricValue(metricValue, metricMode)}
+        </Text>
+      </View>
+    );
+  };
+
+  // ── threshold overlay (over full bars section) ──────────────────────────────
+  // Positioned to align with the bar track area:
+  //   left  = barLabel.width (68) + barRow.gap (8) = 76
+  //   right = percentageText.width (44) + barRow.gap (8) = 52
+  const renderBarsOverlay = (t1: number, t2: number) => (
+    <View pointerEvents="none" style={themedStyles.barsOverlay}>
+      <View
+        style={[
+          themedStyles.barsOverlayLine,
+          {
+            left: `${(t1 / maxBarScale) * 100}%` as any,
+            backgroundColor: colours.primary,
+          },
+        ]}
+      />
+      <View
+        style={[
+          themedStyles.barsOverlayLine,
+          {
+            left: `${(t2 / maxBarScale) * 100}%` as any,
+            backgroundColor: colours.secondary,
+          },
+        ]}
+      />
+    </View>
+  );
+
+  // ── libraries column ───────────────────────────────────────────────────────
+  // `displayData` is pre-filtered by collection selection; full `allData` drives dimming.
+  const renderLibrariesColumn = (
+    displayData: LibraryPercentage[],
+    allData: LibraryPercentage[],
+  ) => {
+    const collectionFilterActive = selectedCollectionCodes.length > 0;
+    const libraryFilterActive = selectedLibraryCodes.length > 0;
+
+    const sortedDisplayData = [...displayData].sort((a, b) =>
+      libSortOrder === "desc"
+        ? computeMetricValue(b, metricMode) - computeMetricValue(a, metricMode)
+        : computeMetricValue(a, metricMode) - computeMetricValue(b, metricMode),
+    );
+
+    return (
+      <View
+        style={[themedStyles.column, useSideBySide && themedStyles.columnSide]}
+      >
+        <View style={themedStyles.columnHeaderRow}>
+          <Text style={themedStyles.columnHeader}>
+            Libraries
+            {libraryFilterActive
+              ? ` (${selectedLibraryCodes.length} selected)`
+              : collectionFilterActive
+                ? ` (${displayData.length} matched)`
+                : ""}
+          </Text>
+          <Pressable
+            onPress={() =>
+              setLibSortOrder((prev) => (prev === "desc" ? "asc" : "desc"))
+            }
+            onHoverIn={() => setHoveredLibrarySort(true)}
+            onHoverOut={() => setHoveredLibrarySort(false)}
+<<<<<<< HEAD
+            style={[
+              themedStyles.iconButton,
+              hoveredLibrarySort && themedStyles.iconButtonHovered,
+            ]}
+=======
+            onFocus={() => setFocusedLibrarySort(true)}
+            onBlur={() => setFocusedLibrarySort(false)}
+            style={({ pressed }) => [
+              pointerCursorStyle,
+              themedStyles.iconButton,
+              (hoveredLibrarySort || focusedLibrarySort) &&
+                themedStyles.iconButtonHovered,
+              pressed && themedStyles.iconButtonPressed,
+            ]}
+            accessibilityRole="button"
+>>>>>>> main
+            accessibilityLabel={`Sort libraries ${libSortOrder === "desc" ? "low to high" : "high to low"}`}
+          >
+            <Ionicons
+              name={libSortOrder === "desc" ? "arrow-down" : "arrow-up"}
+              size={16}
+              color={colours.text}
+            />
+          </Pressable>
+        </View>
+        <View style={themedStyles.columnInternalDivider} />
+        <View style={themedStyles.barsContainer}>
+          {sortedDisplayData.map((lib) => {
+            const isExplicitlySelected = selectedLibraryCodes.includes(
+              lib.libraryCode,
+            );
+            // When the column is filtered because of a collection selection (and no
+            // library is explicitly picked), all shown bars are filter matches — highlight them.
+            const isHighlighted =
+              isExplicitlySelected ||
+              (collectionFilterActive && !libraryFilterActive);
+            const isDimmed = libraryFilterActive && !isExplicitlySelected;
+            return (
+              <Pressable
+                key={lib.libraryCode}
+                onPress={() => toggleLibrarySelection(lib.libraryCode)}
+                onHoverIn={() => setHoveredLibraryRow(lib.libraryCode)}
+                onHoverOut={() => setHoveredLibraryRow(null)}
+<<<<<<< HEAD
+                style={[
+                  themedStyles.rowPressable,
+                  hoveredLibraryRow === lib.libraryCode &&
+                    themedStyles.rowPressableHovered,
+                ]}
+=======
+                onFocus={() => setFocusedLibraryRow(lib.libraryCode)}
+                onBlur={() => setFocusedLibraryRow(null)}
+                style={({ pressed }) => [
+                  pointerCursorStyle,
+                  themedStyles.rowPressable,
+                  (hoveredLibraryRow === lib.libraryCode ||
+                    focusedLibraryRow === lib.libraryCode) &&
+                    themedStyles.rowPressableHovered,
+                  pressed && themedStyles.rowPressablePressed,
+                ]}
+                accessibilityRole="button"
+>>>>>>> main
+                accessibilityLabel={`${isExplicitlySelected ? "Deselect" : "Select"} library ${lib.libraryCode}`}
+              >
+                {renderBarRow(
+                  lib.libraryCode,
+                  computeMetricValue(lib, metricMode),
+                  lib.matchingItems,
+                  lib.totalItems,
+                  greenThreshold,
+                  orangeThreshold,
+                  false,
+                  isHighlighted,
+                  isDimmed,
+                )}
+                <Text
+                  style={[
+                    themedStyles.countText,
+                    isDimmed && themedStyles.countTextDimmed,
+                  ]}
+                >
+                  {formatCountForMetric(lib, metricMode)}
+                </Text>
+              </Pressable>
+            );
+          })}
+          {renderBarsOverlay(greenThreshold, orangeThreshold)}
+        </View>
+      </View>
+    );
+  };
+
+  // ── collections column ─────────────────────────────────────────────────────
+  // `displayData` is pre-filtered by library selection.
+  const renderCollectionsColumn = (displayData: LibraryPercentage[]) => {
+    const hasCollections = displayData.some(
+      (l) => (l.collections?.length ?? 0) > 0,
+    );
+    if (!hasCollections) return null;
+
+    const libraryFilterActive = selectedLibraryCodes.length > 0;
+    const collectionFilterActive = selectedCollectionCodes.length > 0;
+
+    // ── aggregate collections across all displayed libraries ──────────────
+    // Each collection code appears once; matchingItems, totalItems, totalCheckouts,
+    // onLoan and onShelf are summed across libraries.
+    const aggregatedMap = new Map<
+      string,
+      {
+        matchingItems: number;
+        matchingItemsIncludingLost: number;
+        totalItems: number;
+        totalCheckouts: number;
+        onLoan: number;
+        onShelf: number;
+      }
+    >();
+    for (const lib of displayData) {
+      for (const col of lib.collections ?? []) {
+        const existing = aggregatedMap.get(col.collectionCode);
+        if (existing) {
+          existing.matchingItems += col.matchingItems;
+          existing.matchingItemsIncludingLost +=
+            col.matchingItemsIncludingLost ?? col.matchingItems;
+          existing.totalItems += col.totalItems;
+          existing.totalCheckouts += col.totalCheckouts ?? 0;
+          existing.onLoan += col.onLoan ?? 0;
+          existing.onShelf += col.onShelf ?? 0;
+        } else {
+          aggregatedMap.set(col.collectionCode, {
+            matchingItems: col.matchingItems,
+            matchingItemsIncludingLost:
+              col.matchingItemsIncludingLost ?? col.matchingItems,
+            totalItems: col.totalItems,
+            totalCheckouts: col.totalCheckouts ?? 0,
+            onLoan: col.onLoan ?? 0,
+            onShelf: col.onShelf ?? 0,
+          });
+        }
+      }
+    }
+    const aggregatedCollections = Array.from(aggregatedMap.entries())
+      .map(([code, agg]) => ({
+        collectionCode: code,
+        ...agg,
+        percentage:
+          agg.totalItems > 0 ? (agg.matchingItems / agg.totalItems) * 100 : 0,
+      }))
+      .sort((a, b) =>
+        colSortOrder === "desc"
+          ? computeMetricValue(b, metricMode) -
+            computeMetricValue(a, metricMode)
+          : computeMetricValue(a, metricMode) -
+            computeMetricValue(b, metricMode),
+      );
+
+    return (
+      <View
+        style={[themedStyles.column, useSideBySide && themedStyles.columnSide]}
+      >
+        <View style={themedStyles.columnHeaderRow}>
+          <Text style={themedStyles.columnHeader}>
+            Collections
+            {collectionFilterActive
+              ? ` (${selectedCollectionCodes.length} selected)`
+              : libraryFilterActive
+                ? ` (${aggregatedCollections.length} matched)`
+                : ""}
+          </Text>
+          <Pressable
+            onPress={() =>
+              setColSortOrder((prev) => (prev === "desc" ? "asc" : "desc"))
+            }
+            onHoverIn={() => setHoveredCollectionSort(true)}
+            onHoverOut={() => setHoveredCollectionSort(false)}
+<<<<<<< HEAD
+            style={[
+              themedStyles.iconButton,
+              hoveredCollectionSort && themedStyles.iconButtonHovered,
+            ]}
+=======
+            onFocus={() => setFocusedCollectionSort(true)}
+            onBlur={() => setFocusedCollectionSort(false)}
+            style={({ pressed }) => [
+              pointerCursorStyle,
+              themedStyles.iconButton,
+              (hoveredCollectionSort || focusedCollectionSort) &&
+                themedStyles.iconButtonHovered,
+              pressed && themedStyles.iconButtonPressed,
+            ]}
+            accessibilityRole="button"
+>>>>>>> main
+            accessibilityLabel={`Sort collections ${colSortOrder === "desc" ? "low to high" : "high to low"}`}
+          >
+            <Ionicons
+              name={colSortOrder === "desc" ? "arrow-down" : "arrow-up"}
+              size={16}
+              color={colours.text}
+            />
+          </Pressable>
+        </View>
+        <View style={themedStyles.columnInternalDivider} />
+        <View style={themedStyles.barsContainer}>
+          {aggregatedCollections.map((col) => {
+            const isExplicitlySelected = selectedCollectionCodes.includes(
+              col.collectionCode,
+            );
+            // When the column is filtered because of a library selection (and no
+            // collection is explicitly picked), all shown bars are filter matches.
+            const isHighlighted =
+              isExplicitlySelected ||
+              (libraryFilterActive && !collectionFilterActive);
+            const isDimmed = collectionFilterActive && !isExplicitlySelected;
+            return (
+              <Pressable
+                key={col.collectionCode}
+                onPress={() => toggleCollectionSelection(col.collectionCode)}
+                onHoverIn={() => setHoveredCollectionRow(col.collectionCode)}
+                onHoverOut={() => setHoveredCollectionRow(null)}
+<<<<<<< HEAD
+                style={[
+                  themedStyles.rowPressable,
+                  hoveredCollectionRow === col.collectionCode &&
+                    themedStyles.rowPressableHovered,
+                ]}
+=======
+                onFocus={() => setFocusedCollectionRow(col.collectionCode)}
+                onBlur={() => setFocusedCollectionRow(null)}
+                style={({ pressed }) => [
+                  pointerCursorStyle,
+                  themedStyles.rowPressable,
+                  (hoveredCollectionRow === col.collectionCode ||
+                    focusedCollectionRow === col.collectionCode) &&
+                    themedStyles.rowPressableHovered,
+                  pressed && themedStyles.rowPressablePressed,
+                ]}
+                accessibilityRole="button"
+>>>>>>> main
+                accessibilityLabel={`${isExplicitlySelected ? "Deselect" : "Select"} collection ${col.collectionCode}`}
+              >
+                {renderBarRow(
+                  col.collectionCode,
+                  computeMetricValue(col, metricMode),
+                  col.matchingItems,
+                  col.totalItems,
+                  greenThreshold,
+                  orangeThreshold,
+                  false,
+                  isHighlighted,
+                  isDimmed,
+                )}
+                <Text
+                  style={[
+                    themedStyles.countText,
+                    isDimmed && themedStyles.countTextDimmed,
+                  ]}
+                >
+                  {formatCountForMetric(col, metricMode)}
+                </Text>
+              </Pressable>
+            );
+          })}
+          {renderBarsOverlay(greenThreshold, orangeThreshold)}
+        </View>
+      </View>
+    );
+  };
+
+  // ── main content ───────────────────────────────────────────────────────────
+  const renderContent = () => {
+    if (loading) {
+      return (
+        <View style={themedStyles.centeredState}>
+          <ActivityIndicator size="small" color={colours.primary} />
+          <Text style={themedStyles.stateText}>Loading...</Text>
+        </View>
+      );
+    }
+
+    if (error) {
+      return (
+        <View style={themedStyles.centeredState}>
+          <Ionicons
+            name="alert-circle-outline"
+            size={20}
+            color={colours.warning}
+          />
+          <Text style={[themedStyles.stateText, { color: colours.warning }]}>
+            {error}
+          </Text>
+        </View>
+      );
+    }
+
+    if (!data) {
+      return (
+        <View style={themedStyles.centeredState}>
+          <Text style={themedStyles.stateText}>No data available</Text>
+        </View>
+      );
+    }
+
+    // ── derive filtered data for cross-filter interactivity ──────────────
+    // Libraries column: if collections are selected, show each library's
+    // metric for those specific collections only (mirroring how selecting
+    // libraries shows collection data scoped to those libraries).
+    const libsForLibraryColumn: LibraryPercentage[] =
+      selectedCollectionCodes.length > 0
+        ? (data.byLibrary
+            .map((lib) => {
+              const matchingCols = (lib.collections ?? []).filter((col) =>
+                selectedCollectionCodes.includes(col.collectionCode),
+              );
+              if (matchingCols.length === 0) return null;
+              const matchingItems = matchingCols.reduce(
+                (s, c) => s + c.matchingItems,
+                0,
+              );
+              const matchingItemsIncludingLost = matchingCols.reduce(
+                (s, c) => s + (c.matchingItemsIncludingLost ?? c.matchingItems),
+                0,
+              );
+              const totalItems = matchingCols.reduce(
+                (s, c) => s + c.totalItems,
+                0,
+              );
+              const totalCheckouts = matchingCols.reduce(
+                (s, c) => s + (c.totalCheckouts ?? 0),
+                0,
+              );
+              const onLoan = matchingCols.reduce(
+                (s, c) => s + (c.onLoan ?? 0),
+                0,
+              );
+              const onShelf = matchingCols.reduce(
+                (s, c) => s + (c.onShelf ?? 0),
+                0,
+              );
+              return {
+                ...lib,
+                matchingItems,
+                matchingItemsIncludingLost,
+                totalItems,
+                percentage:
+                  totalItems > 0 ? (matchingItems / totalItems) * 100 : 0,
+                totalCheckouts,
+                onLoan,
+                onShelf,
+              };
+            })
+            .filter((lib) => lib !== null) as LibraryPercentage[])
+        : data.byLibrary;
+
+    // Collections column: if libraries are selected, show only those library groups.
+    const libsForCollectionsColumn =
+      selectedLibraryCodes.length > 0
+        ? data.byLibrary.filter((lib) =>
+            selectedLibraryCodes.includes(lib.libraryCode),
+          )
+        : data.byLibrary;
+
+    const collectionsColumn = renderCollectionsColumn(libsForCollectionsColumn);
+
+    return (
+      <>
+        <View style={themedStyles.divider} />
+
+        {/* Side-by-side library & collection columns (each has its own thresholds) */}
+        <View
+          style={[
+            themedStyles.columnsContainer,
+            useSideBySide && themedStyles.columnsContainerRow,
+          ]}
+        >
+          {renderLibrariesColumn(libsForLibraryColumn, data.byLibrary)}
+          {collectionsColumn && (
+            <>
+              {useSideBySide && <View style={themedStyles.columnDivider} />}
+              {collectionsColumn}
+            </>
+          )}
+        </View>
+      </>
+    );
+  };
+
+  // ── header status icon (computed once for both chevron position and accessibility) ──
+  const headerOverallValue = (() => {
+    if (!data) return null;
+    if (metricMode === "turnover") {
+      const denominator =
+        data.matchingItemsIncludingLost ?? data.totalItemsInScope ?? 0;
+      return denominator > 0 ? (data.totalCheckouts ?? 0) / denominator : 0;
+    }
+    if (metricMode === "onLoan") {
+      const onLoan = data.totalOnLoan ?? 0;
+      const onShelf = data.totalOnShelf ?? 0;
+      const total = onLoan + onShelf;
+      return total > 0 ? (onLoan / total) * 100 : 0;
+    }
+    return data.overallPercentage;
+  })();
+  const headerBarColor =
+    headerOverallValue !== null
+      ? getBarColor(headerOverallValue, greenThreshold, orangeThreshold)
+      : null;
+  const headerStatusIcon =
+    headerBarColor === TRAFFIC_GREEN
+      ? "thumbs-up"
+      : headerBarColor === TRAFFIC_AMBER
+        ? "remove-outline"
+        : headerBarColor === TRAFFIC_RED
+          ? "thumbs-down"
+          : null;
+
+  return (
+    <View
+      style={themedStyles.container}
+      ref={captureViewRef}
+      collapsable={false}
+    >
+      {/* Header */}
+      <View
+        style={[
+          themedStyles.headerRow,
+          !isExpanded && themedStyles.headerRowCollapsed,
+        ]}
+      >
+        <Pressable
+          onHoverIn={() => setHoveredHeader(true)}
+          onHoverOut={() => setHoveredHeader(false)}
+<<<<<<< HEAD
+          style={[
+            themedStyles.titleContainer,
+            hoveredHeader && themedStyles.titleContainerHovered,
+          ]}
+          onPress={toggleExpanded}
+=======
+          onFocus={() => setFocusedHeader(true)}
+          onBlur={() => setFocusedHeader(false)}
+          style={({ pressed }) => [
+            pointerCursorStyle,
+            themedStyles.titleContainer,
+            (hoveredHeader || focusedHeader) &&
+              themedStyles.titleContainerHovered,
+            pressed && themedStyles.titleContainerPressed,
+          ]}
+          onPress={toggleExpanded}
+          accessibilityRole="button"
+>>>>>>> main
+          accessibilityLabel={
+            isExpanded ? "Collapse percentage chart" : "Expand percentage chart"
+          }
+        >
+          <Ionicons
+            name={isExpanded ? "chevron-down" : "chevron-forward"}
+            size={18}
+            color={colours.text}
+            style={themedStyles.chevron}
+          />
+          <View style={{ flex: 1 }}>
+            <Text style={themedStyles.sectionTitle}>{title}</Text>
+            {isExpanded && subtitle ? (
+              <Text style={themedStyles.chartSubtitle}>{subtitle}</Text>
+            ) : null}
+            {/* Status bar — always visible; detail level depends on expanded state */}
+            {data &&
+              (() => {
+                let overallValue: number;
+                let overallCountText: string;
+                if (metricMode === "turnover") {
+                  const denominator =
+                    data.matchingItemsIncludingLost ??
+                    data.totalItemsInScope ??
+                    0;
+                  overallValue =
+                    denominator > 0
+                      ? (data.totalCheckouts ?? 0) / denominator
+                      : 0;
+                  overallCountText = `${(data.totalCheckouts ?? 0).toLocaleString()} checkouts / ${denominator.toLocaleString()} items`;
+                } else if (metricMode === "onLoan") {
+                  const onLoan = data.totalOnLoan ?? 0;
+                  const onShelf = data.totalOnShelf ?? 0;
+                  const total = onLoan + onShelf;
+                  overallValue = total > 0 ? (onLoan / total) * 100 : 0;
+                  overallCountText = `${onLoan.toLocaleString()} on loan / ${(data.totalItemsInScope ?? 0).toLocaleString()} items`;
+                } else {
+                  overallValue = data.overallPercentage;
+                  overallCountText = `${formatCount(data.totalMatchingItems, data.totalItemsInScope)} items`;
+                }
+                const barColor = getBarColor(
+                  overallValue,
+                  greenThreshold,
+                  orangeThreshold,
+                );
+                const clamped = Math.min(
+                  Math.max((overallValue / maxBarScale) * 100, 0),
+                  100,
+                );
+                const formatThresholdLabel = (v: number): string =>
+                  metricMode === "turnover" ? String(v) : `${v}%`;
+                const statusIcon =
+                  barColor === TRAFFIC_GREEN
+                    ? "thumbs-up"
+                    : barColor === TRAFFIC_AMBER
+                      ? "remove-outline"
+                      : "thumbs-down";
+                const thresholds = [
+                  {
+                    value: greenThreshold,
+                    color: colours.primary,
+                    icon: "thumbs-up" as const,
+                  },
+                  {
+                    value: orangeThreshold,
+                    color: colours.secondary,
+                    icon: "thumbs-down" as const,
+                  },
+                ];
+                return (
+                  <>
+                    {/* Threshold value labels above bar — expanded only */}
+                    {isExpanded && (
+                      <View style={themedStyles.thresholdLabelRow}>
+                        {thresholds.map(({ value, color, icon }) => (
+                          <View
+                            key={value}
+                            style={[
+                              themedStyles.thresholdLabel,
+                              {
+                                left: `${(value / maxBarScale) * 100}%` as any,
+                              },
+                            ]}
+                          >
+                            <Ionicons name={icon} size={12} color="#E8A838" />
+                            <Text
+                              style={{ fontSize: 9, fontWeight: "600", color }}
+                            >
+                              {formatThresholdLabel(value)}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                    <View style={themedStyles.targetBarRow}>
+                      {/* bar track with threshold lines */}
+                      <View style={{ flex: 1, position: "relative" }}>
+                        <View style={themedStyles.targetBarTrack}>
+                          <View
+                            style={[
+                              themedStyles.targetBarFill,
+                              {
+                                width: `${clamped}%` as any,
+                                backgroundColor: barColor,
+                              },
+                            ]}
+                          />
+                        </View>
+                        {/* threshold lines */}
+                        <View
+                          pointerEvents="none"
+                          style={StyleSheet.absoluteFillObject}
+                        >
+                          {thresholds.map(({ value, color }) => (
+                            <View
+                              key={value}
+                              style={{
+                                position: "absolute",
+                                left: `${(value / maxBarScale) * 100}%` as any,
+                                top: 0,
+                                bottom: 0,
+                                width: 2,
+                                backgroundColor: color,
+                                opacity: 0.9,
+                              }}
+                            />
+                          ))}
+                        </View>
+                      </View>
+                      {/* value + status icon */}
+                      <Text
+                        style={[
+                          themedStyles.targetBarValue,
+                          { color: barColor },
+                        ]}
+                      >
+                        {formatMetricValue(overallValue, metricMode)}
+                      </Text>
+                      <Ionicons
+                        name={statusIcon as any}
+                        size={13}
+                        color={barColor}
+                      />
+                    </View>
+                    {/* Count text — expanded only */}
+                    {isExpanded && (
+                      <Text style={themedStyles.overallCountText}>
+                        {overallCountText}
+                      </Text>
+                    )}
+                  </>
+                );
+              })()}
+          </View>
+        </Pressable>
+        {hasSelection && (
+          <Pressable
+            onHoverIn={() => setHoveredClear(true)}
+            onHoverOut={() => setHoveredClear(false)}
+<<<<<<< HEAD
+            style={[
+              themedStyles.clearSelectionChip,
+              hoveredClear && themedStyles.clearSelectionChipHovered,
+            ]}
+            onPress={clearSelections}
+=======
+            onFocus={() => setFocusedClear(true)}
+            onBlur={() => setFocusedClear(false)}
+            style={({ pressed }) => [
+              pointerCursorStyle,
+              themedStyles.clearSelectionChip,
+              (hoveredClear || focusedClear) &&
+                themedStyles.clearSelectionChipHovered,
+              pressed && themedStyles.clearSelectionChipPressed,
+            ]}
+            onPress={clearSelections}
+            accessibilityRole="button"
+>>>>>>> main
+            accessibilityLabel="Clear chart selection"
+          >
+            <Ionicons
+              name="close-circle"
+              size={13}
+              color={colours.background}
+            />
+            <Text style={themedStyles.clearSelectionText}>Clear</Text>
+          </Pressable>
+        )}
+        {onExport && (
+          <Pressable
+            onHoverIn={() => setHoveredExport(true)}
+            onHoverOut={() => setHoveredExport(false)}
+<<<<<<< HEAD
+            style={[
+              themedStyles.exportButton,
+              hoveredExport && themedStyles.exportButtonHovered,
+=======
+            onFocus={() => setFocusedExport(true)}
+            onBlur={() => setFocusedExport(false)}
+            style={({ pressed }) => [
+              pointerCursorStyle,
+              themedStyles.exportButton,
+              (hoveredExport || focusedExport) &&
+                themedStyles.exportButtonHovered,
+              pressed && themedStyles.exportButtonPressed,
+>>>>>>> main
+              (!data || loading) && themedStyles.exportButtonDisabled,
+            ]}
+            onPress={onExport}
+            disabled={!data || loading || isExporting}
+<<<<<<< HEAD
+=======
+            accessibilityRole="button"
+>>>>>>> main
+            accessibilityLabel="Export chart"
+          >
+            {isExporting ? (
+              <ActivityIndicator size="small" color={colours.primary} />
+            ) : (
+              <Ionicons
+                name="share-outline"
+                size={17}
+                color={data && !loading ? colours.primary : colours.idleText}
+              />
+            )}
+          </Pressable>
+        )}
+      </View>
+
+      {isExpanded && (
+        <View style={themedStyles.content}>{renderContent()}</View>
+      )}
+    </View>
+  );
+};
+
+const styles = (colours: typeof lightColours) =>
+  StyleSheet.create({
+    container: {
+      backgroundColor: colours.panelBackground,
+      padding: 16,
+      marginVertical: 8,
+      borderRadius: 8,
+      shadowOffset: { width: 0, height: 1 },
+      shadowOpacity: 0.2,
+      shadowRadius: 2,
+      elevation: 2,
+      borderWidth: 1,
+      borderColor: colours.border,
+    },
+    headerRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "flex-start",
+      marginBottom: 16,
+    },
+    headerRowCollapsed: {
+      marginBottom: 0,
+    },
+    titleContainer: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      flex: 1,
+      borderRadius: 6,
+      padding: 2,
+      marginLeft: -2,
+    },
+    titleContainerHovered: {
+      backgroundColor: colours.background,
+<<<<<<< HEAD
+=======
+      borderWidth: 1,
+      borderColor: colours.border,
+      shadowColor: "#000",
+      shadowOpacity: 0.08,
+      shadowRadius: 3,
+      shadowOffset: { width: 0, height: 1 },
+      elevation: 1,
+    },
+    titleContainerPressed: {
+      opacity: 0.96,
+>>>>>>> main
+    },
+    chevron: {
+      marginRight: 8,
+      marginTop: 2,
+    },
+    sectionTitle: {
+      fontSize: 16,
+      fontWeight: "600",
+      color: colours.text,
+      flex: 1,
+      flexWrap: "wrap",
+    },
+    titleCount: {
+      fontSize: 14,
+      fontWeight: "400",
+      color: colours.text,
+    },
+    content: {
+      gap: 2,
+    },
+    centeredState: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: 16,
+      gap: 8,
+    },
+    stateText: {
+      fontSize: 14,
+      color: colours.text,
+      fontStyle: "italic",
+    },
+    // ── overall row ────────────────────────────────────────────────────────
+    barRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      marginBottom: 2,
+    },
+    barRowOverall: {
+      marginBottom: 2,
+    },
+    barLabel: {
+      fontSize: 12,
+      color: colours.text,
+      width: 68,
+    },
+    barLabelOverall: {
+      fontSize: 13,
+      fontWeight: "700",
+    },
+    barTrack: {
+      flex: 1,
+      height: 18,
+      backgroundColor: colours.border,
+      borderRadius: 3,
+      overflow: "hidden",
+    },
+    barFill: {
+      height: "100%",
+      borderRadius: 3,
+    },
+    percentageText: {
+      fontSize: 12,
+      fontWeight: "600",
+      width: 44,
+      textAlign: "right",
+    },
+    overallCountText: {
+      fontSize: 11,
+      color: colours.textSecondary || colours.text,
+      marginLeft: 76,
+      marginBottom: 4,
+      opacity: 0.8,
+    },
+    countText: {
+      fontSize: 10,
+      color: colours.textSecondary || colours.text,
+      marginLeft: 76,
+      marginBottom: 6,
+      opacity: 0.75,
+    },
+    divider: {
+      height: 1,
+      backgroundColor: colours.border,
+      marginVertical: 8,
+    },
+    chartSubtitle: {
+      fontSize: 12,
+      color: colours.textSecondary || colours.text,
+      opacity: 0.85,
+      marginTop: 1,
+      marginBottom: 1,
+    },
+    targetBarRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      marginTop: 6,
+    },
+    targetBarTrack: {
+      height: 10,
+      backgroundColor: colours.border,
+      borderRadius: 5,
+      overflow: "hidden",
+    },
+    targetBarFill: {
+      height: "100%" as any,
+      borderRadius: 5,
+    },
+    targetBarValue: {
+      fontSize: 11,
+      fontWeight: "600" as const,
+      minWidth: 36,
+      textAlign: "right",
+    },
+    thresholdLabelRow: {
+      position: "relative",
+      height: 16,
+      marginBottom: 1,
+    },
+    thresholdLabel: {
+      position: "absolute",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 2,
+    },
+    // ── side-by-side columns ───────────────────────────────────────────────
+    columnsContainer: {
+      flexDirection: "column",
+      gap: 12,
+      marginTop: 4,
+    },
+    columnsContainerRow: {
+      flexDirection: "row",
+      gap: 0,
+      alignItems: "flex-start",
+    },
+    column: {
+      flex: 1,
+    },
+    columnSide: {
+      flex: 1,
+      minWidth: 0,
+    },
+    columnDivider: {
+      width: 1,
+      backgroundColor: colours.border,
+      alignSelf: "stretch",
+      marginHorizontal: 12,
+    },
+    columnHeaderRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginBottom: 8,
+    },
+    columnHeader: {
+      fontSize: 13,
+      fontWeight: "700",
+      color: colours.text,
+      textTransform: "uppercase",
+      letterSpacing: 0.5,
+    },
+    collectionGroup: {
+      marginBottom: 6,
+    },
+    collectionGroupLabel: {
+      fontSize: 10,
+      fontWeight: "700",
+      color: colours.textSecondary || colours.text,
+      textTransform: "uppercase",
+      letterSpacing: 0.4,
+      marginTop: 6,
+      marginBottom: 2,
+      opacity: 0.8,
+    },
+    columnInternalDivider: {
+      height: 1,
+      backgroundColor: colours.border,
+      marginVertical: 8,
+      opacity: 0.5,
+    },
+    // ── bars overlay ──────────────────────────────────────────────────────────
+    barsContainer: {
+      position: "relative",
+    },
+    barsOverlay: {
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      left: 76, // barLabel.width (68) + barRow.gap (8)
+      right: 52, // percentageText.width (44) + barRow.gap (8)
+    },
+    barsOverlayLine: {
+      position: "absolute",
+      top: 0,
+      bottom: 0,
+      width: 2,
+      opacity: 0.75,
+    },
+    // ── selection / interactivity styles ──────────────────────────────────────
+    barRowHighlighted: {
+      backgroundColor: colours.background,
+      borderRadius: 3,
+      borderLeftWidth: 3,
+      borderLeftColor: colours.primary || colours.text,
+      paddingLeft: 4,
+    },
+    barRowDimmed: {
+      opacity: 0.35,
+    },
+    barLabelHighlighted: {
+      fontWeight: "700",
+      color: colours.text,
+    },
+    countTextDimmed: {
+      opacity: 0.4,
+    },
+    clearSelectionChip: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      backgroundColor: colours.primary || colours.text,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 12,
+      alignSelf: "flex-start",
+    },
+    clearSelectionChipHovered: {
+      opacity: 0.9,
+    },
+<<<<<<< HEAD
+=======
+    clearSelectionChipPressed: {
+      opacity: 0.82,
+    },
+>>>>>>> main
+    clearSelectionText: {
+      fontSize: 12,
+      fontWeight: "600",
+      color: colours.background,
+    },
+    iconButton: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    iconButtonHovered: {
+      backgroundColor: colours.background,
+<<<<<<< HEAD
+    },
+    rowPressable: {
+      borderRadius: 4,
+    },
+    rowPressableHovered: {
+      backgroundColor: colours.background,
+=======
+      borderWidth: 1,
+      borderColor: colours.border,
+    },
+    iconButtonPressed: {
+      opacity: 0.75,
+    },
+    rowPressable: {
+      borderRadius: 4,
+      borderWidth: 1,
+      borderColor: "transparent",
+    },
+    rowPressableHovered: {
+      backgroundColor: colours.background,
+      borderColor: colours.border,
+    },
+    rowPressablePressed: {
+      opacity: 0.9,
+>>>>>>> main
+    },
+    exportButton: {
+      width: 32,
+      height: 32,
+      alignItems: "center",
+      justifyContent: "center",
+      borderRadius: 16,
+      alignSelf: "flex-start",
+    },
+    exportButtonHovered: {
+      backgroundColor: colours.background,
+<<<<<<< HEAD
+=======
+      borderWidth: 1,
+      borderColor: colours.border,
+    },
+    exportButtonPressed: {
+      opacity: 0.8,
+>>>>>>> main
+    },
+    exportButtonDisabled: {
+      opacity: 0.4,
+    },
+  });
+
+export default AnalysisTargetsPercentageChart;

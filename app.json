@@ -1,0 +1,77 @@
+{
+  "expo": {
+    "name": "Collection Paradise",
+    "slug": "library-lookup",
+    "version": "3.4.6",
+    "scheme": "librarylookup",
+    "orientation": "default",
+    "icon": "./assets/logonew.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "description": "Find and manage your library books with ease",
+    "splash": {
+      "image": "./assets/logonew.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.drew92.librarylookup",
+      "buildNumber": "229",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "The app uses the camera to scan book barcodes, and to take cover images for collections.",
+        "NSPhotoLibraryUsageDescription": "The app uses the Photo Library to select cover images for collections.",
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLSchemes": [
+              "com.googleusercontent.apps.310413933312-inf0hfdd37rmoq96eekepg5a6pfl1lqj",
+              "com.googleusercontent.apps.310413933312-ghgt208i4v3suou9chcrjpgdq70c94l3"
+            ]
+          }
+        ]
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/logonew.png",
+        "backgroundColor": "#ffffff"
+      },
+      "versionCode": 155,
+      "package": "com.drew92.librarylookup",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "data": {
+            "scheme": "com.googleusercontent.apps.310413933312-ggbnjkg0icd7f1lohtojeuo3okb7gk2k"
+          },
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ]
+    },
+    "web": {
+      "favicon": "./assets/logonew.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "db2bf89d-3793-4e9c-b389-67f8f655834a"
+      }
+    },
+    "plugins": [
+      "expo-video",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "15.1"
+          }
+        }
+      ],
+      "expo-sqlite",
+      "expo-font"
+    ]
+  }
+}

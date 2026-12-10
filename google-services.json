@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "310413933312",
+    "project_id": "collectionparadise-44240",
+    "storage_bucket": "collectionparadise-44240.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:310413933312:android:9830acb37daa0f65a811e5",
+        "android_client_info": {
+          "package_name": "com.drew92.librarylookup"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "310413933312-ggbnjkg0icd7f1lohtojeuo3okb7gk2k.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.drew92.librarylookup",
+            "certificate_hash": "65c517465f913747efa0d95f57b276489d6b1fc8"
+          }
+        },
+        {
+          "client_id": "310413933312-qf83kgmkkl0l6v51v4jrgj79s2r44nus.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyATzi_TeXyfdoeZ564opbEGmM_h4AbKIUQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "310413933312-erhpd6b9vsel73de9k5f14shsmdbdsde.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "310413933312-inf0hfdd37rmoq96eekepg5a6pfl1lqj.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "com.convivialtech.collectionparadise"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,85 @@
+# following commands can be used to copy data table from one neon project to another
+
+# ── Settings ─────────────────────────────────────────────────────
+$SRC = "postgresqs....."
+$DST = "postgresql...."
+
+# exact schema + table (adjust if needed)
+$SCHEMA = "public"
+$TABLE_NAME = "barcodesearch"
+$TABLE_Q = '"' + $SCHEMA + '"."' + $TABLE_NAME + '"'
+
+# ── Dump structure ONLY (UTF-8) ──────────────────────────────────
+pg_dump --no-owner --no-privileges --schema-only --table=$TABLE_Q `
+  --dbname="$SRC" --file="my_table_schema.sql"
+
+# ── Create schema & apply DDL on destination ─────────────────────
+psql "$DST" -c "CREATE SCHEMA IF NOT EXISTS $SCHEMA;"
+psql "$DST" -f ".\my_table_schema.sql"
+
+# ── Verify ───────────────────────────────────────────────────────
+psql "$DST" -c "\dt $SCHEMA.*"
+psql "$DST" -c "\d $SCHEMA.$TABLE_NAME"
+
+
+
+# ── Settings ─────────────────────────────────────────────────────
+$SRC = ""
+$DST = "ire"
+
+# exact schema + table
+$SCHEMA = "public"
+$TABLE_NAME = "barcodesearch"
+$TABLE_Q = '"' + $SCHEMA + '"."' + $TABLE_NAME + '"'
+
+# ── 1) Dump structure ONLY (UTF-8) ───────────────────────────────
+pg_dump --no-owner --no-privileges --schema-only --table=$TABLE_Q `
+  --dbname="$SRC" --file="my_table_schema.sql"
+
+# ── 2) Ensure schema exists on destination ───────────────────────
+psql "$DST" -c "CREATE SCHEMA IF NOT EXISTS $SCHEMA;"
+
+# (Optional) If the table might already exist and you want to replace it:
+# psql "$DST" -c "DROP TABLE IF EXISTS $SCHEMA.$TABLE_NAME CASCADE;"
+
+# ── 3) Create the empty table on destination ─────────────────────
+psql "$DST" -f ".\my_table_schema.sql"
+
+# ── 4) Copy DATA from source → dest ──────────────────────────────
+# Use INSERT statements (safest across default/identity quirks).
+# -1 wraps the whole stream in a single transaction on the destination.
+pg_dump --no-owner --no-privileges --data-only --table=$TABLE_Q `
+  --inserts --rows-per-insert=1000 --dbname="$SRC" | psql -1 "$DST"
+
+
+
+
+
+connect to database:
+
+
+psql 'postgresql://neondb_owner:npg_YsRba2v4wZyx@ep-divine-field-a8v536ra-pooler.eastus2.azure.neon.tech/neondb?sslmode=require&channel_binding=require'
+
+
+
+update dat atable:
+
+
+TRUNCATE TABLE bookdatadev;
+
+SET datestyle TO 'DMY';
+\copy bookdatadev (item_library_code,item_barcode,item_call_number,item_collection,item_type,item_status,catalog_title,catalog_author,item_category1,item_category2,item_category3,item_category4,item_category5,item_created_date,item_last_activity_date,item_legacy_total_charges,item_price) FROM 'bookdata.csv' WITH (FORMAT csv, HEADER true, DELIMITER ',', ENCODING 'UTF8');
+
+
+
+TRUNCATE TABLE isbndata;
+
+\copy isbndata (item_barcode,catalog_flex_id,bib_marc_isbn) FROM 'isbns.csv' WITH (FORMAT csv, HEADER true, DELIMITER ',', ENCODING 'UTF8');
+
+
+TRUNCATE TABLE barcodesearch;
+
+\copy barcodesearch (item_barcode,catalog_title,catalog_author,subject) FROM 'subjects.csv' WITH (FORMAT csv, HEADER true, DELIMITER ',', ENCODING 'UTF8');
+
+
+
