@@ -192,7 +192,7 @@ const ChartDisplay: React.FC<ChartDisplayProps> = ({
     | "activityCheckouts"
     | "checkoutOverTime"
     | "table"
-  >(externalChartType || "pie");
+  >(externalChartType || "table");
 
   // Update internal chartType when external prop changes
   useEffect(() => {
@@ -274,6 +274,12 @@ const ChartDisplay: React.FC<ChartDisplayProps> = ({
     icon: string;
     iconSet: "ionicon" | "material";
   }> = [
+    {
+      value: "table",
+      label: "Table",
+      icon: "table",
+      iconSet: "material",
+    },
     { value: "pie", label: "Pie", icon: "pie-chart", iconSet: "ionicon" },
     { value: "checkouts", label: "Bar", icon: "bar-chart", iconSet: "ionicon" },
     {
@@ -292,12 +298,6 @@ const ChartDisplay: React.FC<ChartDisplayProps> = ({
       value: "checkoutOverTime",
       label: "History",
       icon: "chart-gantt",
-      iconSet: "material",
-    },
-    {
-      value: "table",
-      label: "Table",
-      icon: "table",
       iconSet: "material",
     },
     {

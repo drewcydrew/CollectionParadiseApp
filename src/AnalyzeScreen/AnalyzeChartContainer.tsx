@@ -50,7 +50,11 @@ const CHART_TYPE_KEY_TO_DATA_VISIBILITY: Record<string, string> = {
 };
 
 // Chart types fetched for a timeframe; their data is reloaded when the timeframe changes
-const TIMEFRAME_CHART_KEYS = ["top_titles", "top_authors"];
+// Table is the most intuitive starting view for most data types (especially
+// Top Authors / Top Titles); users can switch to other chart types as needed.
+const DEFAULT_CHART_TYPE: ChartType = "table";
+
+const TIMEFRAME_CHART_KEYS =["top_titles", "top_authors"];
 
 // Reverse map: section title → API key, for on-demand chart loading
 const CHART_TITLE_TO_KEY: Record<string, string> = {
@@ -388,7 +392,7 @@ const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
   const [topTitlesMonths, setTopTitlesMonths] = useState<TopTitlesMonths>(
     DEFAULT_TOP_TITLES_MONTHS,
   );
-  const [chartType, setChartType] = useState<ChartType>("pie");
+  const [chartType, setChartType] = useState<ChartType>(DEFAULT_CHART_TYPE);
   const [displayMode, setDisplayMode] = useState<
     | "items"
     | "checkouts"
@@ -431,7 +435,7 @@ const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
   ];
 
   // When switching to an incompatible display mode while on an incompatible chart type,
-  // fall back to pie chart automatically
+  // fall back to the default (table) chart automatically
   const handleDisplayModeChange = (
     mode:
       | "items"
@@ -447,7 +451,7 @@ const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
         mode === "relativeUse") &&
       INCOMPATIBLE_CHART_TYPES.includes(chartType)
     ) {
-      setChartType("pie");
+      setChartType(DEFAULT_CHART_TYPE);
     }
     setDisplayMode(mode);
   };
