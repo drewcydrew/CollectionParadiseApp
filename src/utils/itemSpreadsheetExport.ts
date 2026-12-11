@@ -6,8 +6,19 @@ import {
   MAX_ITEM_EXPORT,
 } from "../api/itemExport";
 import type { CsvTable } from "../ExportScreen.tsx/exportFormatters";
-import { csvToTable, saveSpreadsheet, type SpreadsheetFormat } from "./spreadsheetExport";
+import {
+  csvToTable,
+  saveSpreadsheet,
+  type SpreadsheetColumnTypes,
+  type SpreadsheetFormat,
+} from "./spreadsheetExport";
 import { toSafeFileName } from "./downloadFile";
+
+/** Dataportal export columns written as numbers in Excel, so they sort and sum. */
+export const ITEM_EXPORT_COLUMN_TYPES: SpreadsheetColumnTypes = {
+  "Total checkouts": "number",
+  Price: "number",
+};
 
 /** Export requests in flight at once. */
 const EXPORT_CONCURRENCY = 2;
@@ -126,7 +137,7 @@ export const exportItemsAsSpreadsheet = async ({
         const { csv, found } = await exportItemsCsv(serverlessUrl, chunk, reasonOptions, fileName, controller.signal);
         // Excel needs parsed rows; parsing as each chunk arrives overlaps the wait for the next.
         if (format === "xlsx") {
-          const table = csvToTable(csv);
+          const table = csvToTable(csv, ITEM_EXPORT_COLUMN_TYPES);
           return { header: table.headers.join("\u0000"), rows: table.rows, found };
         }
         return { ...splitCsv(csv), found };

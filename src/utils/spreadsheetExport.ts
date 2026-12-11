@@ -78,17 +78,30 @@ export const parseCsvRows = (csv: string): string[][] => {
   return rows;
 };
 
+/** Column header to the cell type it should have in Excel; columns not listed stay text. */
+export type SpreadsheetColumnTypes = Readonly<Record<string, "number">>;
+
+const NUMBER_PATTERN = /^-?\d+(\.\d+)?$/;
+
 /**
- * Turns CSV text into a table for XLSX. Every cell stays text, so barcodes and ISBNs keep
- * their leading zeros. Empty cells become blanks.
+ * Turns CSV text into a table for XLSX. Cells stay text, so barcodes and ISBNs keep their
+ * leading zeros, except in columns `columnTypes` marks as numbers: those plain numbers become
+ * number cells, so Excel sorts and sums them. Empty cells become blanks.
  */
-export const csvToTable = (csv: string): CsvTable => {
+export const csvToTable = (csv: string, columnTypes: SpreadsheetColumnTypes = {}): CsvTable => {
   const [headers = [], ...rows] = parseCsvRows(csv);
+  const numeric = headers.map((header) => columnTypes[header] === "number");
   return {
     headers,
     rows: rows
       .filter((row) => row.some((cell) => cell !== ""))
-      .map((row) => headers.map((_, index) => (row[index] ? row[index] : undefined))),
+      .map((row) =>
+        headers.map((_, index) => {
+          const cell = row[index];
+          if (!cell) return undefined;
+          return numeric[index] && NUMBER_PATTERN.test(cell.trim()) ? Number(cell) : cell;
+        }),
+      ),
   };
 };
 
@@ -144,6 +157,8 @@ export type SaveSpreadsheetRequest = {
   format: SpreadsheetFormat;
   /** File name used when `name` has no usable characters. */
   fallbackName?: string;
+  /** For xlsx from `csv`: columns to write as numbers rather than text. */
+  columnTypes?: SpreadsheetColumnTypes;
 };
 
 /**
@@ -156,6 +171,7 @@ export const saveSpreadsheet = async ({
   name,
   format,
   fallbackName = "items-export",
+  columnTypes,
 }: SaveSpreadsheetRequest): Promise<string> => {
   const fileName = toSafeFileName(name, format, fallbackName);
 
@@ -170,7 +186,7 @@ export const saveSpreadsheet = async ({
     return fileName;
   }
 
-  const table = givenTable ?? csvToTable(csv as string);
+  const table = givenTable ?? csvToTable(csv as string, columnTypes);
   if (table.headers.length === 0) throw new Error("There is no data to export.");
   if (Platform.OS === "web") {
     downloadBytesFile(await buildXlsx(table, toSheetName(name), "uint8array"), fileName, MIME_TYPES.xlsx);

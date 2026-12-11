@@ -47,6 +47,36 @@ test("a CSV table keeps every cell as text, blanks empty cells and drops empty r
   ]);
 });
 
+const NUMERIC_CSV = '"Barcode","Total checkouts","Price","Note"\r\n"0012345","25","23.10","7"\r\n"0099","","n/a","8"\r\n';
+
+test("columns marked as numbers become number cells; everything else stays text", () => {
+  const table = csvToTable(NUMERIC_CSV, { "Total checkouts": "number", Price: "number" });
+  assert.deepEqual(table.rows, [
+    ["0012345", 25, 23.1, "7"],
+    ["0099", undefined, "n/a", "8"],
+  ]);
+});
+
+test("an Excel file writes number columns as numbers and keeps barcodes as text", async () => {
+  downloads.length = 0;
+  await saveSpreadsheet({
+    csv: NUMERIC_CSV,
+    name: "Numbers",
+    format: "xlsx",
+    columnTypes: { "Total checkouts": "number", Price: "number" },
+  });
+  const workbook = XLSX.read(downloads[0].bytes, { type: "array" });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  assert.equal(sheet.A2.t, "s");
+  assert.equal(sheet.A2.v, "0012345");
+  assert.equal(sheet.B2.t, "n");
+  assert.equal(sheet.B2.v, 25);
+  assert.equal(sheet.C2.t, "n");
+  assert.equal(sheet.C2.v, 23.1);
+  assert.equal(sheet.C3.t, "s");
+  assert.equal(sheet.D2.t, "s");
+});
+
 test("saving as CSV downloads the text with one BOM and a safe .csv name", async () => {
   downloads.length = 0;
   const fileName = await saveSpreadsheet({ csv: "A,B\r\n1,2\r\n", name: "Weed: Grubby/Jasmine 12/11/2026", format: "csv" });
