@@ -145,3 +145,28 @@ test("while exporting, every control is locked and the progress label is shown",
   assert.ok(buttons().every((b) => b.disabled));
   await teardown(ctx);
 });
+
+test("with onCancelExport, Cancel stays enabled during an export and stops it instead of closing", async () => {
+  let stopped = 0;
+  let closed = 0;
+  const ctx = await setup({ onCancel: () => { closed += 1; } });
+  await act(async () => ctx.render({
+    spreadsheet: {
+      format: "xlsx",
+      onFormatChange: () => {},
+      onExport: () => {},
+      isExporting: true,
+      exportingLabel: "Exporting 10,000 of 40,000 items…",
+      onCancelExport: () => { stopped += 1; },
+    },
+  }));
+  assert.match(document.body.textContent, /Exporting 10,000 of 40,000 items…/);
+  const cancel = document.querySelector('[aria-label="Stop export"]');
+  assert.ok(cancel);
+  assert.equal(cancel.disabled, false);
+  assert.equal(primary().disabled, true);
+  await act(async () => cancel.click());
+  assert.equal(stopped, 1);
+  assert.equal(closed, 0);
+  await teardown(ctx);
+});

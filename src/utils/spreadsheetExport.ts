@@ -2,8 +2,8 @@ import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import type { CsvTable } from "../ExportScreen.tsx/exportFormatters";
-import { buildXlsxBase64 } from "../ExportScreen.tsx/exportXlsx";
-import { downloadBase64File, downloadTextFile, toSafeFileName } from "./downloadFile";
+import { buildXlsx } from "../ExportScreen.tsx/exportXlsx";
+import { downloadBytesFile, downloadTextFile, toSafeFileName } from "./downloadFile";
 
 export type SpreadsheetFormat = "csv" | "xlsx";
 
@@ -92,6 +92,20 @@ export const csvToTable = (csv: string): CsvTable => {
   };
 };
 
+const csvCell = (value: CsvTable["rows"][number][number]): string => {
+  if (value === undefined) return '""';
+  const text = value instanceof Date ? value.toISOString().slice(0, 10) : String(value);
+  return `"${text.replace(/"/g, '""')}"`;
+};
+
+/** CSV text for a table, every field quoted and CRLF line ends, as the dataportal writes it. */
+export const tableToCsv = (table: CsvTable): string => {
+  const lines = new Array<string>(table.rows.length + 1);
+  lines[0] = table.headers.map(csvCell).join(",");
+  for (let i = 0; i < table.rows.length; i++) lines[i + 1] = table.rows[i].map(csvCell).join(",");
+  return `${lines.join("\r\n")}\r\n`;
+};
+
 /** Excel sheet names: at most 31 characters, none of : \ / ? * [ ]. */
 const toSheetName = (name: string): string =>
   name.replace(/[:\\/?*[\]]+/g, " ").trim().slice(0, 31) || "Items";
@@ -121,8 +135,10 @@ const shareNativeFile = async (
 };
 
 export type SaveSpreadsheetRequest = {
-  /** CSV text to save; converted to a workbook when the format is xlsx. */
-  csv: string;
+  /** CSV text to save; converted to a workbook when the format is xlsx. Give this or `table`. */
+  csv?: string;
+  /** Rows already parsed (e.g. by csvToTable); skips parsing CSV again for xlsx. */
+  table?: CsvTable;
   /** Free text used for the file and sheet name, e.g. the crop name. */
   name: string;
   format: SpreadsheetFormat;
@@ -136,24 +152,30 @@ export type SaveSpreadsheetRequest = {
  */
 export const saveSpreadsheet = async ({
   csv,
+  table: givenTable,
   name,
   format,
   fallbackName = "items-export",
 }: SaveSpreadsheetRequest): Promise<string> => {
   const fileName = toSafeFileName(name, format, fallbackName);
 
+  if (csv === undefined && !givenTable) throw new Error("There is no data to export.");
+
   if (format === "csv") {
+    const text = csv ?? tableToCsv(givenTable as CsvTable);
     // The BOM makes Excel read the file as UTF-8.
-    const content = csv.charCodeAt(0) === 0xfeff ? csv : `${BOM}${csv}`;
+    const content = text.charCodeAt(0) === 0xfeff ? text : `${BOM}${text}`;
     if (Platform.OS === "web") downloadTextFile(content, fileName, MIME_TYPES.csv);
     else await shareNativeFile(fileName, content, "utf8", format);
     return fileName;
   }
 
-  const table = csvToTable(csv);
+  const table = givenTable ?? csvToTable(csv as string);
   if (table.headers.length === 0) throw new Error("There is no data to export.");
-  const base64 = await buildXlsxBase64(table, toSheetName(name));
-  if (Platform.OS === "web") downloadBase64File(base64, fileName, MIME_TYPES.xlsx);
-  else await shareNativeFile(fileName, base64, "base64", format);
+  if (Platform.OS === "web") {
+    downloadBytesFile(await buildXlsx(table, toSheetName(name), "uint8array"), fileName, MIME_TYPES.xlsx);
+  } else {
+    await shareNativeFile(fileName, await buildXlsx(table, toSheetName(name), "base64"), "base64", format);
+  }
   return fileName;
 };

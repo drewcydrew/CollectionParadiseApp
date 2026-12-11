@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import {
   StyleSheet,
   Text,
@@ -34,8 +34,14 @@ import { useCrop } from "../context/crop/CropContext";
 import { useGarden } from "../context/garden/GardenContext";
 import { useSaveCropPreferences } from "../context/SaveCropPreferencesContext";
 import { Crop, CropCultivation } from "../types/types";
-import { exportItemsAsSpreadsheet } from "../utils/itemSpreadsheetExport";
+import {
+  describeMissingItems,
+  exportItemsAsSpreadsheet,
+  formatExportProgress,
+  isExportCancelled,
+} from "../utils/itemSpreadsheetExport";
 import { saveSpreadsheet } from "../utils/spreadsheetExport";
+import { cultivationReason } from "../utils/exportReason";
 import Button from "../components/Button";
 import Chip from "../components/Chip";
 import {
@@ -172,6 +178,10 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     const [isExporting, setIsExporting] = useState(false);
     const [exportError, setExportError] = useState<string | null>(null);
     const [exportNotice, setExportNotice] = useState<string | null>(null);
+    const [exportProgress, setExportProgress] = useState<string | null>(null);
+    const exportAbortRef = useRef<AbortController | null>(null);
+    // Stop an export still running when the screen goes away.
+    useEffect(() => () => exportAbortRef.current?.abort(), []);
 
     const [internalListName, setInternalListName] = useState("");
 
@@ -1193,25 +1203,61 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
       const barcodes = filteredItems
         .map((item) => item.humeLibraryData?.item_barcode?.trim())
         .filter((barcode): barcode is string => Boolean(barcode));
+      // Reason column: the crop type the dialog suggests, then the search and filters.
+      const reason = cultivationReason({
+        cropType,
+        mode,
+        filterType,
+        threshold,
+        maxThreshold,
+        inactiveMonths,
+        maxWeedingInactiveMonths,
+        yearsOld,
+        maxYearsOld,
+        createdYears,
+        maxWeedingCreatedYears,
+        statusType,
+        inactiveWeeks,
+        maxInactiveWeeks,
+        minCharges,
+        maxCharges,
+        createdMonths,
+        maxCreatedMonths,
+        maxInactiveMonths,
+        author,
+        title,
+        subject,
+        showTopItems,
+        topItemsCount,
+      });
+      const controller = new AbortController();
+      exportAbortRef.current = controller;
       setExportError(null);
       setExportNotice(null);
+      setExportProgress(null);
       setIsExporting(true);
       try {
         try {
           if (!serverlessUrl) throw new Error("No server is configured.");
-          await exportItemsAsSpreadsheet({
+          const result = await exportItemsAsSpreadsheet({
             serverlessUrl,
             barcodes,
+            reason,
             name,
             format: spreadsheetFormat,
+            signal: controller.signal,
+            onProgress: (done, total) => setExportProgress(formatExportProgress(done, total)),
           });
-          setSaveModalVisible(false);
+          const missing = describeMissingItems(result);
+          if (missing) setExportNotice(missing);
+          else setSaveModalVisible(false);
           return;
         } catch (detailError) {
+          if (isExportCancelled(detailError)) throw detailError;
           console.error("Could not export item details; saving the results as shown:", detailError);
         }
         await saveSpreadsheet({
-          csv: buildSearchResultsCsv(filteredItems),
+          csv: buildSearchResultsCsv(filteredItems, { reason }),
           name,
           format: spreadsheetFormat,
         });
@@ -1219,11 +1265,17 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
           "Item details could not be fetched, so the file has the columns shown on screen.",
         );
       } catch (err) {
+        if (isExportCancelled(err)) {
+          setExportNotice("Export cancelled.");
+          return;
+        }
         console.error("Could not export results:", err);
         setExportError(
           err instanceof Error ? err.message : "Could not export the results. Please try again.",
         );
       } finally {
+        if (exportAbortRef.current === controller) exportAbortRef.current = null;
+        setExportProgress(null);
         setIsExporting(false);
       }
     };
@@ -1411,6 +1463,8 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
               void handleExportSpreadsheet();
             },
             isExporting,
+            exportingLabel: exportProgress ?? undefined,
+            onCancelExport: () => exportAbortRef.current?.abort(),
           }}
         />
 

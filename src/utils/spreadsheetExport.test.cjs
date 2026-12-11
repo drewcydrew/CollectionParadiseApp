@@ -20,28 +20,29 @@ Module._load = function (request, parent, isMain) {
   if (request === "./downloadFile") return {
     downloadTextFile: (content, fileName, mimeType) => downloads.push({ kind: "text", content, fileName, mimeType }),
     downloadBase64File: (base64, fileName, mimeType) => downloads.push({ kind: "base64", base64, fileName, mimeType }),
+    downloadBytesFile: (bytes, fileName, mimeType) => downloads.push({ kind: "bytes", bytes, fileName, mimeType }),
     toSafeFileName: originalLoad.call(this, "./downloadFile.ts", parent, isMain).toSafeFileName,
   };
   return originalLoad.call(this, request, parent, isMain);
 };
-const { parseCsvRows, csvToTable, saveSpreadsheet } = require("./spreadsheetExport.ts");
+const { parseCsvRows, csvToTable, saveSpreadsheet, tableToCsv } = require("./spreadsheetExport.ts");
 Module._load = originalLoad;
 
-const SERVER_CSV = '﻿Title,Barcode,Health reasons\r\n"Smith, J: ""Notes""",0012345,"DOA; Dead"\r\n"Line\nbreak",0099,\r\n';
+const SERVER_CSV = '﻿Title,Barcode,Reason\r\n"Smith, J: ""Notes""",0012345,"Health: DOA; Dead"\r\n"Line\nbreak",0099,\r\n';
 
 test("CSV rows handle a BOM, quoted commas, doubled quotes, line breaks in quotes and CRLF", () => {
   assert.deepEqual(parseCsvRows(SERVER_CSV), [
-    ["Title", "Barcode", "Health reasons"],
-    ['Smith, J: "Notes"', "0012345", "DOA; Dead"],
+    ["Title", "Barcode", "Reason"],
+    ['Smith, J: "Notes"', "0012345", "Health: DOA; Dead"],
     ["Line\nbreak", "0099", ""],
   ]);
 });
 
 test("a CSV table keeps every cell as text, blanks empty cells and drops empty rows", () => {
   const table = csvToTable(`${SERVER_CSV},,\r\n`);
-  assert.deepEqual(table.headers, ["Title", "Barcode", "Health reasons"]);
+  assert.deepEqual(table.headers, ["Title", "Barcode", "Reason"]);
   assert.deepEqual(table.rows, [
-    ['Smith, J: "Notes"', "0012345", "DOA; Dead"],
+    ['Smith, J: "Notes"', "0012345", "Health: DOA; Dead"],
     ["Line\nbreak", "0099", undefined],
   ]);
 });
@@ -63,10 +64,12 @@ test("saving as Excel writes a workbook whose barcodes stay text with leading ze
   downloads.length = 0;
   const fileName = await saveSpreadsheet({ csv: SERVER_CSV, name: "DOA [A-FICTION] at Jasmine Library 12/11/2026", format: "xlsx" });
   assert.equal(fileName, "DOA -A-FICTION- at Jasmine Library 12-11-2026.xlsx");
-  assert.equal(downloads[0].kind, "base64");
+  // On web the workbook is downloaded as raw bytes, with no base64 round trip.
+  assert.equal(downloads[0].kind, "bytes");
+  assert.ok(downloads[0].bytes instanceof Uint8Array);
   assert.equal(downloads[0].mimeType, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
 
-  const workbook = XLSX.read(downloads[0].base64, { type: "base64" });
+  const workbook = XLSX.read(downloads[0].bytes, { type: "array" });
   assert.equal(workbook.SheetNames.length, 1);
   // Sheet names are capped at 31 characters and cannot contain [ ] / and similar.
   assert.ok(workbook.SheetNames[0].length <= 31);
@@ -80,4 +83,29 @@ test("saving as Excel writes a workbook whose barcodes stay text with leading ze
 
 test("an empty export is refused rather than saved as an empty workbook", async () => {
   await assert.rejects(saveSpreadsheet({ csv: "", name: "x", format: "xlsx" }), /no data/);
+});
+
+test("a parsed table saves to Excel without the CSV, keeping the Excel table part", async () => {
+  downloads.length = 0;
+  const JSZip = require("jszip");
+  await saveSpreadsheet({ table: csvToTable(SERVER_CSV), name: "Table", format: "xlsx" });
+  const bytes = downloads[0].bytes;
+  const workbook = XLSX.read(bytes, { type: "array" });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  assert.equal(sheet.B2.v, "0012345");
+  assert.equal(sheet.A3.v, "Line\nbreak");
+  const zip = await JSZip.loadAsync(bytes);
+  const table = await zip.file("xl/tables/table1.xml").async("string");
+  assert.match(table, /ref="A1:C3"/);
+});
+
+test("a parsed table saves to CSV quoted the way the dataportal writes it", async () => {
+  downloads.length = 0;
+  const table = csvToTable(SERVER_CSV);
+  assert.equal(
+    tableToCsv(table),
+    '"Title","Barcode","Reason"\r\n"Smith, J: ""Notes""","0012345","Health: DOA; Dead"\r\n"Line\nbreak","0099",""\r\n',
+  );
+  await saveSpreadsheet({ table, name: "x", format: "csv" });
+  assert.equal(downloads[0].content, `\uFEFF${tableToCsv(table)}`);
 });

@@ -102,3 +102,14 @@ test("appends detail columns when requested, leaving the default output unchange
     "Title,Author,Status,Last Activity,Barcode",
   );
 });
+
+test("adds a Reason column when a reason is given", () => {
+  const csv = buildSearchResultsCsv(
+    [{ Title: "Book", Author: "A", humeLibraryData: { item_barcode: "1" } }],
+    { reason: "Weed: Grubby, 21 or more checkouts" },
+  );
+  assert.equal(
+    csv,
+    'Title,Author,Status,Last Activity,Barcode,Reason\r\nBook,A,Available,,1,"Weed: Grubby, 21 or more checkouts"\r\n',
+  );
+});

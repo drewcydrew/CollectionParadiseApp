@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Alert, Platform } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
@@ -10,6 +10,7 @@ import { fetchResultsByBarcodes, fetchResultsByTarget, fetchResultsLite } from "
 import { prepareBooksForCropSave } from "../api/cropSavePreprocessing";
 import SaveCropModal from "../components/SaveCropModal";
 import { HEALTH_CROP_TYPE } from "../utils/cropType";
+import { healthReasonText } from "../utils/exportReason";
 import type { TargetsChartsResponse } from "../api/targetsCharts";
 import type { SummaryChartType } from "./targetsSharedData";
 import CustomCropThresholdPicker, { type CustomCropSelection } from "./CustomCropThresholdPicker";
@@ -27,7 +28,12 @@ import {
 } from "./grubbyCrop";
 import type { CollectedBarcodes, MetricCropPair } from "./grubbyCrop";
 import { MAX_EXPORT_ITEMS, getCropOnlyLimitNote, getExportLimitReason } from "./cropSizeLimit";
-import { exportItemsAsSpreadsheet } from "../utils/itemSpreadsheetExport";
+import {
+  describeMissingItems,
+  exportItemsAsSpreadsheet,
+  formatExportProgress,
+  isExportCancelled,
+} from "../utils/itemSpreadsheetExport";
 import { useSaveCropPreferences } from "../context/SaveCropPreferencesContext";
 
 type Options = {
@@ -85,6 +91,11 @@ export const useMetricCropSave = () => {
   const [cropError, setCropError] = useState<string | null>(null);
   const [cropPhase, setCropPhase] = useState<"fetching" | "saving" | "exporting" | null>(null);
   const [cropLimitNote, setCropLimitNote] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [exportProgress, setExportProgress] = useState<string | null>(null);
+  const exportAbortRef = useRef<AbortController | null>(null);
+  // Stop an export still running when the screen goes away.
+  useEffect(() => () => exportAbortRef.current?.abort(), []);
   const [cropPairs, setCropPairs] = useState<MetricCropPair[] | null>(null);
   const [targetCropSelection, setTargetCropSelection] = useState<{
     metrics: SummaryChartType[];
@@ -124,6 +135,7 @@ export const useMetricCropSave = () => {
     setModalTitle(options.modalTitle ?? `Save ${metricLabel} Selection`);
     setCropType("Weed");
     setCropError(null);
+    setExportNotice(null);
     setCropLimitNote(options.cropLimitReason ?? null);
     setTargetCropSelection(null);
     setCropPairs(null);
@@ -156,6 +168,7 @@ export const useMetricCropSave = () => {
     setCropType(HEALTH_CROP_TYPE);
     setScopeSummary(options.scopeSummary ?? null);
     setCropError(null);
+    setExportNotice(null);
     setCropLimitNote(options.cropLimitReason ?? null);
     setCropPairs(null);
     setTargetCropSelection(null);
@@ -315,7 +328,11 @@ export const useMetricCropSave = () => {
       return;
     }
     savingCropRef.current = true;
+    const controller = new AbortController();
+    exportAbortRef.current = controller;
     setCropError(null);
+    setExportNotice(null);
+    setExportProgress("Finding items…");
     setCropPhase("exporting");
     try {
       let collected: CollectedBarcodes;
@@ -336,6 +353,10 @@ export const useMetricCropSave = () => {
           "export",
         );
       }
+      if (controller.signal.aborted) {
+        setExportNotice("Export cancelled.");
+        return;
+      }
       if (!collected.barcodes.size) throw new Error("No items were found for this selection.");
       if (contextRef.current.serverlessUrl !== serverlessUrl) {
         throw new Error("The server changed while fetching items. Please try again.");
@@ -344,19 +365,37 @@ export const useMetricCropSave = () => {
       const healthReasons = Object.fromEntries(
         Array.from(collected.reasons, ([barcode, reasons]) => [barcode, reasons.map(String)]),
       );
-      await exportItemsAsSpreadsheet({
+      // "Health: Grubby; Old" for the Reason column. healthReasons is still sent for
+      // dataportals that predate per-item reasons.
+      const reasons: Record<string, string> = {};
+      for (const [barcode, codes] of collected.reasons) {
+        const text = healthReasonText(codes);
+        if (text) reasons[barcode] = text;
+      }
+      const result = await exportItemsAsSpreadsheet({
         serverlessUrl,
         barcodes: Array.from(collected.barcodes),
+        reasons,
         healthReasons,
         name: cropName.trim() || modalTitle,
         format: spreadsheetFormat,
+        signal: controller.signal,
+        onProgress: (done, total) => setExportProgress(formatExportProgress(done, total)),
       });
-      setModalVisible(false);
+      const missing = describeMissingItems(result);
+      if (missing) setExportNotice(missing);
+      else setModalVisible(false);
     } catch (err) {
+      if (isExportCancelled(err)) {
+        setExportNotice("Export cancelled.");
+        return;
+      }
       console.error("Could not export metric selection:", err);
       setCropError(err instanceof Error ? err.message : "Could not export the items. Please try again.");
     } finally {
+      if (exportAbortRef.current === controller) exportAbortRef.current = null;
       savingCropRef.current = false;
+      setExportProgress(null);
       setCropPhase(null);
     }
   };
@@ -410,6 +449,7 @@ export const useMetricCropSave = () => {
       isFetching={cropPhase === "fetching"}
       isSaving={cropPhase === "saving"}
       errorText={cropError}
+      noticeText={exportNotice}
       saveDisabledReason={saveDisabledReason}
       onConfirm={() => { void confirmSaveCrop(); }}
       spreadsheet={{
@@ -417,6 +457,8 @@ export const useMetricCropSave = () => {
         onFormatChange: (format) => { void setSpreadsheetFormat(format); },
         onExport: () => { void confirmExport(); },
         isExporting: cropPhase === "exporting",
+        exportingLabel: exportProgress ?? undefined,
+        onCancelExport: () => exportAbortRef.current?.abort(),
       }}
       onCancel={() => setModalVisible(false)}
     />

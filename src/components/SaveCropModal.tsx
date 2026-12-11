@@ -40,6 +40,8 @@ export interface SaveSpreadsheetOptions {
   isExporting?: boolean;
   /** Label shown next to spinner during export. Default: "Preparing spreadsheet…" */
   exportingLabel?: string;
+  /** When provided, Cancel stays enabled during an export and calls this to stop it. */
+  onCancelExport?: () => void;
 }
 
 export type SaveMode = "crop" | "spreadsheet";
@@ -126,6 +128,13 @@ const SaveCropModal: React.FC<SaveCropModalProps> = ({
   const activeMode: SaveMode = spreadsheet ? mode : "crop";
   const isCropMode = activeMode === "crop";
   const isPrimaryDisabled = isLocked || (isCropMode && Boolean(saveDisabledReason));
+  // During an export Cancel stops it (the dialog stays open); otherwise it closes the dialog.
+  const canStopExport = isExporting && !isFetching && !isSaving && Boolean(spreadsheet?.onCancelExport);
+  const isCancelDisabled = isLocked && !canStopExport;
+  const handleCancel = () => {
+    if (canStopExport) spreadsheet?.onCancelExport?.();
+    else if (!isLocked) onCancel();
+  };
   const showCropType = isCropMode && (!advanced || advanced.expanded);
 
   const handlePrimary = () => {
@@ -182,9 +191,7 @@ const SaveCropModal: React.FC<SaveCropModalProps> = ({
       visible={visible}
       animationType="fade"
       transparent
-      onRequestClose={() => {
-        if (!isLocked) onCancel();
-      }}
+      onRequestClose={handleCancel}
     >
       <KeyboardAvoidingView
         style={themedStyles.overlay}
@@ -361,11 +368,12 @@ const SaveCropModal: React.FC<SaveCropModalProps> = ({
               style={[
                 themedStyles.button,
                 themedStyles.secondaryButton,
-                isLocked && { opacity: 0.4 },
+                isCancelDisabled && { opacity: 0.4 },
               ]}
-              onPress={onCancel}
-              disabled={isLocked}
+              onPress={handleCancel}
+              disabled={isCancelDisabled}
               accessibilityRole="button"
+              accessibilityLabel={canStopExport ? "Stop export" : "Cancel"}
             >
               <Text style={themedStyles.secondaryButtonText}>Cancel</Text>
             </TouchableOpacity>

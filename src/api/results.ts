@@ -54,7 +54,7 @@ export type ResultsByTargetParams = {
   metricType: HealthyItemsMetricKey[];
   libraryCode?: string;
   collectionCode?: string;
-  /** Raise the server's default 5,000-row cap (exports only; the server clamps it to 20,000). */
+  /** Raise the server's default 5,000-row cap (exports only; the server clamps it to 50,000). */
   limit?: number;
 };
 

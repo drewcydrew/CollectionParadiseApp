@@ -14,6 +14,7 @@ const {
   selectCropBarcodes,
   countMissingBarcodes,
   createBarcodeCrop,
+  reasonsByBarcode,
 } = require("./barcodeCrop.ts");
 
 const book = (barcode) => ({ humeLibraryData: { item_barcode: barcode } });
@@ -89,4 +90,19 @@ test("createBarcodeCrop does not create a crop when nothing is found", async () 
     /None of these barcodes were found/,
   );
   assert.equal(createCalls, 0);
+});
+
+test("reasonsByBarcode maps each barcode to its row's reason, first row winning", () => {
+  assert.deepEqual(
+    reasonsByBarcode([
+      { category: "A", itemBarcodes: ["1", " 2 ", ""], reason: "Popular author #1 (12 months)" },
+      { category: "B", itemBarcodes: ["2", "3"], reason: "Popular author #2 (12 months)" },
+      { category: "C", itemBarcodes: ["4"] },
+    ]),
+    {
+      1: "Popular author #1 (12 months)",
+      2: "Popular author #1 (12 months)",
+      3: "Popular author #2 (12 months)",
+    },
+  );
 });

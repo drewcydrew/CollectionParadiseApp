@@ -52,24 +52,42 @@ const columnLetter = (index: number): string => {
   return letters;
 };
 
-/** Builds a .xlsx workbook from the table, formatted as an Excel table, and returns it as base64. */
-export const buildXlsxBase64 = async (table: CsvTable, sheetName: string): Promise<string> => {
-  const sheet = XLSX.utils.aoa_to_sheet([
-    table.headers,
-    ...table.rows.map((row) => row.map(toSheetCell)),
-  ]);
+type XlsxOutput = { base64: string; uint8array: Uint8Array };
+
+/**
+ * Builds a .xlsx workbook from the table, formatted as an Excel table.
+ * SheetJS writes an uncompressed package as raw bytes; JSZip adds the table part and
+ * compresses once, so large exports skip a base64 round trip and a second compression.
+ */
+export async function buildXlsx<T extends keyof XlsxOutput>(
+  table: CsvTable,
+  sheetName: string,
+  output: T,
+): Promise<XlsxOutput[T]> {
+  const aoa: (string | XLSX.CellObject | null)[][] = new Array(table.rows.length + 1);
+  aoa[0] = table.headers;
+  for (let i = 0; i < table.rows.length; i++) aoa[i + 1] = table.rows[i].map(toSheetCell);
+  const sheet = XLSX.utils.aoa_to_sheet(aoa);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, sheet, sheetName);
-  const base64 = XLSX.write(workbook, { bookType: "xlsx", type: "base64", bookSST: true });
 
   // Table columns are named from the headers, so they must be unique.
   const headersUnique = new Set(table.headers).size === table.headers.length;
-  if (!headersUnique) return base64;
+  if (!headersUnique) {
+    const type = output === "base64" ? "base64" : "array";
+    const written = XLSX.write(workbook, { bookType: "xlsx", type, bookSST: true, compression: true });
+    return (output === "base64" ? written : new Uint8Array(written)) as XlsxOutput[T];
+  }
 
-  const zip = await JSZip.loadAsync(base64, { base64: true });
+  const raw: ArrayBuffer = XLSX.write(workbook, { bookType: "xlsx", type: "array", bookSST: true, compression: false });
+  const zip = await JSZip.loadAsync(raw);
   await addTablePart(zip, table);
-  return zip.generateAsync({ type: "base64", compression: "DEFLATE" });
-};
+  return zip.generateAsync({ type: output, compression: "DEFLATE" }) as Promise<XlsxOutput[T]>;
+}
+
+/** Builds a .xlsx workbook from the table, formatted as an Excel table, and returns it as base64. */
+export const buildXlsxBase64 = (table: CsvTable, sheetName: string): Promise<string> =>
+  buildXlsx(table, sheetName, "base64");
 
 const readPart = (zip: JSZip, path: string): Promise<string> => {
   const file = zip.file(path);

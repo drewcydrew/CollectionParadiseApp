@@ -22,6 +22,12 @@ const downloadBlob = (blob: Blob, fileName: string): void => {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 };
 
+/** Web-only: saves raw bytes (e.g. an .xlsx workbook) as a file. */
+export const downloadBytesFile = (bytes: Uint8Array, fileName: string, mimeType: string): void => {
+  // JSZip's bytes are typed over ArrayBufferLike; they are a plain ArrayBuffer at run time.
+  downloadBlob(new Blob([bytes as BlobPart], { type: mimeType }), fileName);
+};
+
 /** Web-only: saves base64-encoded bytes (e.g. an .xlsx workbook) as a file. */
 export const downloadBase64File = (base64: string, fileName: string, mimeType: string): void => {
   if (typeof atob === "undefined") {

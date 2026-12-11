@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -10,6 +10,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../context/ThemeContext";
 import BarcodeSaveModal from "./BarcodeSaveModal";
+import { popularReason, rankByValue, toDisplayedAverage } from "../../utils/exportReason";
 import Button from "../Button";
 import { ChartData, ChartSection } from "../../types/types";
 import type { TableExportSnapshot } from "./ChartExporter";
@@ -415,15 +416,46 @@ const TableChart: React.FC<TableChartProps> = ({
     return sortDesc ? sorted.reverse() : sorted;
   }, [rows, sortKey, sortDesc]);
 
-  const selectedTitles = useMemo(
-    () => sortedRows.filter((row) => selectedCategories.has(row.category)),
-    [sortedRows, selectedCategories],
+  // Spreadsheet Reason for each Top Titles / Top Authors row, e.g.
+  // "Popular title #4: 14.50 average checkouts per copy (12 months)". The rank follows the
+  // Avg Checkouts column (timeframe or lifetime, as chosen), whatever the table is sorted by.
+  const rowReasons = useMemo(() => {
+    const reasons = new Map<string, string>();
+    if (!hasTitleActions) return reasons;
+    const noun = isTopAuthors ? "author" : "title";
+    const basis = checkoutBasis === "overall" ? "lifetime" : "timeframe";
+    const ranks = rankByValue(rows, (row) => toDisplayedAverage(row.averageCharges));
+    for (const row of rows) {
+      reasons.set(
+        row.category,
+        popularReason(noun, { months: periodMonths, rank: ranks.get(row), average: row.averageCharges, basis }),
+      );
+    }
+    return reasons;
+  }, [rows, hasTitleActions, isTopAuthors, periodMonths, checkoutBasis]);
+
+  const withReason = useCallback(
+    (row: TableRow) => ({ ...row, reason: rowReasons.get(row.category) }),
+    [rowReasons],
   );
 
+  const selectedTitles = useMemo(
+    () => sortedRows.filter((row) => selectedCategories.has(row.category)).map(withReason),
+    [sortedRows, selectedCategories, withReason],
+  );
+  const saveRowTitles = useMemo(() => (saveRow ? [withReason(saveRow)] : []), [saveRow, withReason]);
+
   const rowsSignature = rows.map((row) => `${row.category}:${row.count}`).join("|");
+  // Top Titles / Top Authors start with every row ticked, so Save covers the whole list.
+  // New data ticks every row again; sorting or switching the checkout basis keeps the
+  // rows the user has ticked or unticked.
   useEffect(() => {
-    setSelectedCategories(new Set());
-  }, [rowsSignature, checkoutBasis, sortKey, sortDesc]);
+    setSelectedCategories(
+      hasTitleActions ? new Set(rows.map((row) => row.category)) : new Set(),
+    );
+    // rowsSignature stands in for rows, which is a new array on every recalculation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowsSignature, hasTitleActions]);
 
   const ranges = useMemo(() => {
     const result = {} as Partial<
@@ -613,7 +645,7 @@ const TableChart: React.FC<TableChartProps> = ({
         visible={saveRow !== null}
         onClose={() => setSaveRow(null)}
         title={`Save ${saveRow?.category ?? ""}`}
-        titles={saveRow ? [saveRow] : []}
+        titles={saveRowTitles}
         itemNoun={isTopAuthors ? "author" : "title"}
         defaultName={saveRow?.category ?? "Selected titles"}
       />

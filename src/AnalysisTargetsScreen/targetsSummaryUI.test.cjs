@@ -484,7 +484,7 @@ test("a sole visible library fills the desktop frame and stays compact when the 
   await act(async () => root.unmount());
 });
 
-test("on web, crops over 2,000 items open for export only and over 20,000 are disabled", async () => {
+test("on web, crops over 2,000 items open for export only and over 50,000 are disabled", async () => {
   cropTargetOpenRequests.length = 0;
   const thresholds = { doa: 5, dead: 10, age: 25, grubby: 10 };
   const data = chartData("healthyitems", [
@@ -493,19 +493,19 @@ test("on web, crops over 2,000 items open for export only and over 20,000 are di
       healthCollection("SMALL", 100, { doa: 5, dead: 0, age: 0, grubby: 0 }, thresholds),
     ]),
     library("H", [
-      healthCollection("HUGE", 40000, { doa: 0, dead: 0, age: 0, grubby: 20001 }, thresholds),
+      healthCollection("HUGE", 100000, { doa: 0, dead: 0, age: 0, grubby: 50001 }, thresholds),
     ]),
   ]);
   const root = await renderSummary(targetState(data));
   const crop = (label) => document.querySelector(`button[aria-label="Save items for ${label}"]`);
-  // Between 2,000 and 20,000: the dialog opens, on Spreadsheet, with saving a crop disabled.
+  // Between 2,000 and 50,000: the dialog opens, on Spreadsheet, with saving a crop disabled.
   assert.equal(crop("A library").disabled, false);
   assert.equal(crop("BIG collection").disabled, false);
   assert.equal(crop("SMALL collection").disabled, false);
   assert.match(crop("SMALL collection").getAttribute("aria-description"), /This crop holds unhealthy items in SMALL/);
-  // Over 20,000: blocked even for export.
+  // Over 50,000: blocked even for export.
   assert.equal(crop("H library").disabled, true);
-  assert.match(crop("H library").getAttribute("aria-description"), /Too many items to export \(20,001\)\. Exports are limited to 20,000/);
+  assert.match(crop("H library").getAttribute("aria-description"), /Too many items to export \(50,001\)\. Exports are limited to 50,000/);
   assert.equal(crop("HUGE collection").disabled, true);
   assert.equal(crop("Grubby attribute").disabled, true);
 

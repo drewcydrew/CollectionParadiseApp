@@ -69,12 +69,12 @@ test("a crop is blocked only above the limit", () => {
   assert.match(getCropLimitReason(2001), /Too many items to crop \(2,001\)\. Crops are limited to 2,000/);
 });
 
-test("export limits allow up to 20,000 items and explain crop-only limits", () => {
+test("export limits allow up to 50,000 items and explain crop-only limits", () => {
   const { MAX_EXPORT_ITEMS, getExportLimitReason, getCropOnlyLimitNote } = require("./cropSizeLimit.ts");
-  assert.equal(MAX_EXPORT_ITEMS, 20000);
-  assert.equal(getExportLimitReason(20000), null);
+  assert.equal(MAX_EXPORT_ITEMS, 50000);
+  assert.equal(getExportLimitReason(50000), null);
   assert.equal(getExportLimitReason(null), null);
-  assert.match(getExportLimitReason(20001), /Too many items to export \(20,001\)\. Exports are limited to 20,000/);
+  assert.match(getExportLimitReason(50001), /Too many items to export \(50,001\)\. Exports are limited to 50,000/);
   assert.equal(getCropOnlyLimitNote(MAX_SUMMARY_CROP_ITEMS), null);
   assert.match(getCropOnlyLimitNote(7400), /Crops are limited to 2,000 items \(this selection has about 7,400\)\. Save it as a spreadsheet instead\./);
 });

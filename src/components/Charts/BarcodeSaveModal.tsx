@@ -1,20 +1,25 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { useSettings } from "../../context/EndpointSettings";
 import { useSaveCropPreferences } from "../../context/SaveCropPreferencesContext";
 import SaveCropModal from "../SaveCropModal";
 import { useBarcodeCropSave } from "./useBarcodeCropSave";
-import { CropBarcodeMode, selectCropBarcodes, TitleBarcodes } from "./barcodeCrop";
+import { CropBarcodeMode, reasonsByBarcode, selectCropBarcodes, TitleBarcodes } from "./barcodeCrop";
 import { MAX_RESULTS_BY_BARCODES } from "../../api/results";
 import { DEFAULT_CROP_TYPE } from "../../utils/cropType";
-import { exportItemsAsSpreadsheet } from "../../utils/itemSpreadsheetExport";
+import {
+  describeMissingItems,
+  exportItemsAsSpreadsheet,
+  formatExportProgress,
+  isExportCancelled,
+} from "../../utils/itemSpreadsheetExport";
 
 type BarcodeSaveModalProps = {
   visible: boolean;
   onClose: () => void;
   title: string;
-  /** The rows to save. Several rows offer "All barcodes / One per title". */
+  /** The rows to save; each row's `reason` fills the spreadsheet's Reason column. Several rows offer "All barcodes / One per title". */
   titles: TitleBarcodes[];
   itemNoun?: "title" | "author";
   /** Starting crop and file name, before the date is added. */
@@ -49,6 +54,11 @@ const BarcodeSaveModal: React.FC<BarcodeSaveModalProps> = ({
   const [mode, setMode] = useState<CropBarcodeMode>("all");
   const [error, setError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [exportProgress, setExportProgress] = useState<string | null>(null);
+  const exportAbortRef = useRef<AbortController | null>(null);
+  // Stop an export still running when the screen goes away.
+  useEffect(() => () => exportAbortRef.current?.abort(), []);
 
   useEffect(() => {
     if (!visible) return;
@@ -56,6 +66,7 @@ const BarcodeSaveModal: React.FC<BarcodeSaveModalProps> = ({
     setCropType(DEFAULT_CROP_TYPE);
     setMode("all");
     setError(null);
+    setNotice(null);
     // Only reset when the dialog opens, not while it is in use.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
@@ -110,20 +121,35 @@ const BarcodeSaveModal: React.FC<BarcodeSaveModalProps> = ({
       setError("No server is configured. Select a server and try again.");
       return;
     }
+    const controller = new AbortController();
+    exportAbortRef.current = controller;
     setError(null);
+    setNotice(null);
+    setExportProgress(null);
     setIsExporting(true);
     try {
-      await exportItemsAsSpreadsheet({
+      const result = await exportItemsAsSpreadsheet({
         serverlessUrl,
         barcodes,
+        reasons: reasonsByBarcode(titles),
         name: name.trim() || defaultName,
         format: spreadsheetFormat,
+        signal: controller.signal,
+        onProgress: (done, total) => setExportProgress(formatExportProgress(done, total)),
       });
-      onClose();
+      const missing = describeMissingItems(result);
+      if (missing) setNotice(missing);
+      else onClose();
     } catch (err) {
+      if (isExportCancelled(err)) {
+        setNotice("Export cancelled.");
+        return;
+      }
       console.error("Could not export table rows:", err);
       setError(err instanceof Error ? err.message : "Could not export the items. Please try again.");
     } finally {
+      if (exportAbortRef.current === controller) exportAbortRef.current = null;
+      setExportProgress(null);
       setIsExporting(false);
     }
   };
@@ -176,6 +202,7 @@ const BarcodeSaveModal: React.FC<BarcodeSaveModalProps> = ({
       isSaving={phase === "saving"}
       fetchingLabel="Fetching items…"
       errorText={error}
+      noticeText={notice}
       options={options}
       saveDisabledReason={cropUnavailableReason}
       onConfirm={() => { void handleSaveCrop(); }}
@@ -185,6 +212,8 @@ const BarcodeSaveModal: React.FC<BarcodeSaveModalProps> = ({
         onFormatChange: (format) => { void setSpreadsheetFormat(format); },
         onExport: () => { void handleExport(); },
         isExporting,
+        exportingLabel: exportProgress ?? undefined,
+        onCancelExport: () => exportAbortRef.current?.abort(),
       }}
     />
   );

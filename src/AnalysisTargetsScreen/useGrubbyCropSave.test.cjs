@@ -67,8 +67,11 @@ Module._load = function (request, parent, isMain) {
   if (request === "../utils/itemSpreadsheetExport") return {
     exportItemsAsSpreadsheet: async (request) => {
       spreadsheetExports.push(request);
-      return "file.xlsx";
+      return { fileName: "file.xlsx", requested: request.barcodes.length, found: request.barcodes.length };
     },
+    describeMissingItems: () => null,
+    formatExportProgress: () => "Preparing spreadsheet…",
+    isExportCancelled: () => false,
   };
   if (request === "../api/cropSavePreprocessing") return {
     prepareBooksForCropSave: async (_server, books) => books,
@@ -347,6 +350,12 @@ test("saving as a spreadsheet exports the selection's barcodes with health reaso
   assert.deepEqual(spreadsheetExports[0].barcodes, ["123"]);
   assert.equal(spreadsheetExports[0].format, "xlsx");
   assert.equal(typeof spreadsheetExports[0].healthReasons, "object");
+  // The Reason column text, one entry per item that has health reasons.
+  assert.equal(typeof spreadsheetExports[0].reasons, "object");
+  for (const [barcode, text] of Object.entries(spreadsheetExports[0].reasons)) {
+    assert.ok(spreadsheetExports[0].barcodes.includes(barcode));
+    assert.match(text, /^Health: /);
+  }
   assert.match(spreadsheetExports[0].name, /DOA/);
   assert.equal(createdCrops.length, cropsBefore);
   // The dialog closes once the file is saved.

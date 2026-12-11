@@ -10,7 +10,25 @@ export type BarcodeCropDependencies<Crop> = {
 
 export type CropBarcodeMode = "all" | "onePerTitle";
 
-export type TitleBarcodes = { category: string; itemBarcodes: string[] };
+export type TitleBarcodes = {
+  category: string;
+  itemBarcodes: string[];
+  /** Why the row's items are exported, for the spreadsheet's Reason column. */
+  reason?: string;
+};
+
+/** Barcode to its row's reason; the first row wins when a barcode appears in several. */
+export const reasonsByBarcode = (titles: TitleBarcodes[]): Record<string, string> => {
+  const reasons: Record<string, string> = {};
+  for (const { itemBarcodes, reason } of titles) {
+    if (!reason) continue;
+    for (const barcode of itemBarcodes) {
+      const key = barcode.trim();
+      if (key && !(key in reasons)) reasons[key] = reason;
+    }
+  }
+  return reasons;
+};
 
 export const selectCropBarcodes = (titles: TitleBarcodes[], mode: CropBarcodeMode): string[] => {
   if (mode === "onePerTitle") {

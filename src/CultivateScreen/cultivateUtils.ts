@@ -82,6 +82,8 @@ const toIsoDate = (dateString?: string): string => {
 export interface SearchResultsCsvOptions {
   /** Appends library and bibliographic detail columns. Requires hydrated items. */
   includeDetails?: boolean;
+  /** Appends a "Reason" column with this text on every row, matching the item export. */
+  reason?: string;
 }
 
 const DETAIL_COLUMNS: { header: string; value: (item: Book) => string }[] = [
@@ -102,7 +104,7 @@ const DETAIL_COLUMNS: { header: string; value: (item: Book) => string }[] = [
  */
 export function buildSearchResultsCsv(
   items: Book[],
-  { includeDetails = false }: SearchResultsCsvOptions = {},
+  { includeDetails = false, reason }: SearchResultsCsvOptions = {},
 ): string {
   const activityTime = (item: Book): number => {
     const parsed = new Date(item.humeLibraryData?.item_last_activity_date ?? "");
@@ -124,6 +126,7 @@ export function buildSearchResultsCsv(
     "Last Activity",
     "Barcode",
     ...detailColumns.map((column) => column.header),
+    ...(reason !== undefined ? ["Reason"] : []),
   ];
   const rows = sorted.map((item) =>
     [
@@ -133,6 +136,7 @@ export function buildSearchResultsCsv(
       toIsoDate(item.humeLibraryData?.item_last_activity_date),
       item.humeLibraryData?.item_barcode ?? "",
       ...detailColumns.map((column) => column.value(item)),
+      ...(reason !== undefined ? [reason] : []),
     ].map(escapeCsvField).join(","),
   );
 
