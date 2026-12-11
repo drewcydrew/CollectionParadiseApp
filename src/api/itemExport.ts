@@ -1,5 +1,8 @@
 import { handleApiError } from "./utils";
 
+/** The most barcodes the dataportal exports in one request. Exports skip crop storage, so this is far above the crop limit. */
+export const MAX_ITEM_EXPORT = 20000;
+
 export type ItemExportResult = {
   csv: string;
   requested: number;

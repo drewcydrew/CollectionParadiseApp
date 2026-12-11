@@ -356,19 +356,19 @@ test("desktop summary aligns two-column libraries and metrics over a four-column
   ]) {
     const rows = [...document.querySelectorAll(`[data-testid^="${rowPrefix}"]`)];
     const cards = rows.map((row) => [...row.querySelectorAll(
-      'button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit "])',
+      'button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit "])',
     )]);
     assert.deepEqual(cards.map((rowCards) => rowCards.length), expectedCounts);
     assert.ok(rows.every((row) => row.getAttribute("data-flex-direction") === "row" &&
       row.children.length === columnsPerRow &&
-      [...row.querySelectorAll('button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit "])')]
+      [...row.querySelectorAll('button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit "])')]
         .map((card) => card.parentElement)
         .every((card) =>
           card.getAttribute("data-flex-basis") === "0" && card.getAttribute("data-height") === "240")));
     assert.ok(document.querySelector(`[data-testid="${grid}"]`));
   }
   assert.deepEqual(
-    [...document.querySelectorAll('[data-testid^="summary-metric-row-"] button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit "])')]
+    [...document.querySelectorAll('[data-testid^="summary-metric-row-"] button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit "])')]
       .map((card) => card.getAttribute("aria-label").split(":")[0]),
     ["Grubby", "Old", "Dead", "DOA"],
   );
@@ -380,12 +380,12 @@ test("summary gauge grids wrap responsively on tablet, mobile, and wide desktop"
   assert.equal(document.querySelector('[data-testid="summary-top-row"]').getAttribute("data-flex-direction"), "column");
   assert.deepEqual(
     [...document.querySelectorAll('[data-testid^="summary-collection-row-"]')]
-      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit target for "])').length),
+      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit target for "])').length),
     [2],
   );
   assert.deepEqual(
     [...document.querySelectorAll('[data-testid^="summary-metric-row-"]')]
-      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit "])').length),
+      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit "])').length),
     [2, 2],
   );
   await act(async () => tabletRoot.unmount());
@@ -399,18 +399,18 @@ test("summary gauge grids wrap responsively on tablet, mobile, and wide desktop"
   );
   assert.equal(document.querySelectorAll('[data-testid^="summary-metric-row-"]').length, 4);
   assert.ok([...document.querySelectorAll('[data-testid^="summary-metric-row-"]')]
-    .every((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit "])').length === 1));
+    .every((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit "])').length === 1));
   await act(async () => mobileRoot.unmount());
 
   const wideRoot = await renderSummary(targetState(layoutHealthyData()), 1700);
   assert.deepEqual(
     [...document.querySelectorAll('[data-testid^="summary-collection-row-"]')]
-      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit target for "])').length),
+      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit target for "])').length),
     [4, 4],
   );
   assert.deepEqual(
     [...document.querySelectorAll('[data-testid^="summary-metric-row-"]')]
-      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit "])').length),
+      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit "])').length),
     [2, 2],
   );
   await act(async () => wideRoot.unmount());
@@ -479,7 +479,7 @@ test("a sole visible library fills the desktop frame and stays compact when the 
     healthyItems: singleLibraryState, scopeKey: "scope", expandedOverride: true,
   })));
   assertSingleLibraryLayout(500, 240, 125, 240);
-  assert.equal(document.querySelector('[data-testid^="summary-metric-row-"] button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit "])')
+  assert.equal(document.querySelector('[data-testid^="summary-metric-row-"] button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit "])')
     .parentElement.getAttribute("data-height"), "240");
   await act(async () => root.unmount());
 });
@@ -497,8 +497,8 @@ test("on web, crops over 2,000 items open for export only and over 20,000 are di
     ]),
   ]);
   const root = await renderSummary(targetState(data));
-  const crop = (label) => document.querySelector(`button[aria-label="Create crop for ${label}"]`);
-  // Between 2,000 and 20,000: the dialog opens, with Save disabled so Export CSV can be used.
+  const crop = (label) => document.querySelector(`button[aria-label="Save items for ${label}"]`);
+  // Between 2,000 and 20,000: the dialog opens, on Spreadsheet, with saving a crop disabled.
   assert.equal(crop("A library").disabled, false);
   assert.equal(crop("BIG collection").disabled, false);
   assert.equal(crop("SMALL collection").disabled, false);
@@ -511,7 +511,7 @@ test("on web, crops over 2,000 items open for export only and over 20,000 are di
 
   await act(async () => crop("A library").click());
   assert.equal(cropTargetOpenRequests.length, 1);
-  assert.match(cropTargetOpenRequests[0][3].cropLimitReason, /Crops are limited to 2,000 items \(this selection has about 2,505\)\. Use Export CSV instead\./);
+  assert.match(cropTargetOpenRequests[0][3].cropLimitReason, /Crops are limited to 2,000 items \(this selection has about 2,505\)\. Save it as a spreadsheet instead\./);
   await act(async () => crop("SMALL collection").click());
   assert.equal(cropTargetOpenRequests.length, 2);
   assert.equal(cropTargetOpenRequests[1][3].cropLimitReason, undefined);
@@ -526,8 +526,8 @@ test("crop buttons stay enabled at exactly 2,000 items", async () => {
     library("A", [healthCollection("X", 10000, { doa: 2000, dead: 0, age: 0, grubby: 0 }, thresholds)]),
   ]);
   const root = await renderSummary(targetState(data));
-  assert.equal(document.querySelector('button[aria-label="Create crop for A library"]').disabled, false);
-  assert.equal(document.querySelector('button[aria-label="Create crop for X collection"]').disabled, false);
+  assert.equal(document.querySelector('button[aria-label="Save items for A library"]').disabled, false);
+  assert.equal(document.querySelector('button[aria-label="Save items for X collection"]').disabled, false);
   await act(async () => root.unmount());
 });
 
@@ -545,7 +545,7 @@ test("two, three and five libraries fill the desktop frame without empty cells",
     const rowHeights = rows.map((row) => Number(row.getAttribute("data-height")));
     assert.ok(Math.abs(rowHeights.reduce((sum, height) => sum + height, 0) + 8 * (rows.length - 1) - 488) < 1e-9);
     rows.forEach((row, index) => {
-      const cards = [...row.querySelectorAll('button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit target for "])')];
+      const cards = [...row.querySelectorAll('button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit target for "])')];
       assert.ok(cards.every((card) => Number(card.parentElement.getAttribute("data-height")) === rowHeights[index]));
     });
     await act(async () => root.unmount());
@@ -560,12 +560,12 @@ test("overflow grids retain fixed frames, shrink cards, and prioritize exceeded 
   assert.equal(collectionGrid.getAttribute("data-height"), "488");
   assert.deepEqual(
     [...document.querySelectorAll('[data-testid^="summary-library-row-"]')]
-      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit target for "])').length),
+      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit target for "])').length),
     [3, 3],
   );
   assert.deepEqual(
     [...document.querySelectorAll('[data-testid^="summary-collection-row-"]')]
-      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit target for "])').length),
+      .map((row) => row.querySelectorAll('button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit target for "])').length),
     [5, 5, 2],
   );
   assert.ok([...libraryGrid.querySelectorAll('button[aria-label] svg')]
@@ -573,7 +573,7 @@ test("overflow grids retain fixed frames, shrink cards, and prioritize exceeded 
   assert.ok([...document.querySelectorAll('[data-testid^="summary-collection-row-"]')]
     .every((row) => Number(row.getAttribute("data-height")) < 240));
   assert.deepEqual(
-    [...libraryGrid.querySelectorAll('button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit target for "])')]
+    [...libraryGrid.querySelectorAll('button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit target for "])')]
       .map((card) => card.getAttribute("aria-label").split(":")[0]),
     ["L6", "L5", "L4", "L1", "L2", "L3"],
   );
@@ -584,10 +584,10 @@ test("collection cards simplify above 24 visible items and stay legible in dense
   const normalState = targetState(manyCollectionsData(24));
   const root = await renderSummary(normalState, 1200);
   const collectionCards = () => document.querySelectorAll(
-    '[data-testid^="summary-collection-row-"] button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit target for "])',
+    '[data-testid^="summary-collection-row-"] button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit target for "])',
   );
   const collectionCropButtons = () => document.querySelectorAll(
-    'button[aria-label^="Create crop for "][aria-label$=" collection"]',
+    'button[aria-label^="Save items for "][aria-label$=" collection"]',
   );
   assert.equal(collectionCards().length, 24);
   assert.equal(document.querySelectorAll('[data-testid="collection-compact-track"]').length, 0);
@@ -648,7 +648,7 @@ test("health metrics order exceeded targets before metrics at or below target", 
   ]);
   const root = await renderSummary(targetState(data));
   assert.deepEqual(
-    [...document.querySelectorAll('[data-testid^="summary-metric-row-"] button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit "])')]
+    [...document.querySelectorAll('[data-testid^="summary-metric-row-"] button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit "])')]
       .map((card) => card.getAttribute("aria-label").split(":")[0]),
     ["Old", "Grubby", "Dead", "DOA"],
   );
@@ -945,7 +945,7 @@ test("collection gauges sort by target excess and show the per-metric breakdown"
   const root = await renderSummary(targetState(data));
   await click('[aria-label^="DOA:"]');
   const cards = [...document.querySelectorAll(
-    '[data-testid^="summary-collection-row-"] button[aria-label]:not([aria-label^="Create crop for "]):not([aria-label^="Edit target for "])',
+    '[data-testid^="summary-collection-row-"] button[aria-label]:not([aria-label^="Save items for "]):not([aria-label^="Edit target for "])',
   )];
   assert.deepEqual(cards.map((card) => card.getAttribute("aria-label").split(":")[0]), ["Y", "X", "Z", "W"]);
   assert.match(cards[0].getAttribute("aria-label"), /20 items identified for review across 100 items \(20\.0%\).*Target <=12\.0%/);
@@ -1041,35 +1041,35 @@ test("selected library, metric, and collection cards share a clear border cue", 
 test("all metric crop actions use selected libraries and collections", async () => {
   cropTargetOpenRequests.length = 0;
   const root = await renderSummary(targetState(healthyData()));
-  assert.equal(document.querySelectorAll('button[aria-label^="Create crop for "]').length, 8);
+  assert.equal(document.querySelectorAll('button[aria-label^="Save items for "]').length, 8);
 
   await click('button[aria-label^="X:"]');
-  assert.equal(document.querySelectorAll('button[aria-label^="Create crop for "]').length, 8);
+  assert.equal(document.querySelectorAll('button[aria-label^="Save items for "]').length, 8);
   await click('button[aria-label^="Old:"]');
   assert.equal(document.querySelector('button[aria-label^="Grubby:"]').getAttribute("aria-selected"), "false");
-  assert.ok(document.querySelector('button[aria-label="Create crop for Grubby attribute"]'));
-  await click('button[aria-label="Create crop for Grubby attribute"]');
+  assert.ok(document.querySelector('button[aria-label="Save items for Grubby attribute"]'));
+  await click('button[aria-label="Save items for Grubby attribute"]');
   assert.deepEqual(cropTargetOpenRequests[0][0], ["grubby"]);
   assert.deepEqual(cropTargetOpenRequests[0][1], []);
   assert.deepEqual(cropTargetOpenRequests[0][2], ["X"]);
 
   await click('button[aria-label^="X:"]');
-  assert.equal(document.querySelectorAll('button[aria-label^="Create crop for "]').length, 8);
+  assert.equal(document.querySelectorAll('button[aria-label^="Save items for "]').length, 8);
   await click('button[aria-label^="A:"]');
   await click('button[aria-label^="B:"]');
   await click('button[aria-label^="X:"]');
   await click('button[aria-label^="Y:"]');
 
   const expectedMetrics = ["Grubby", "Old", "Dead", "DOA"];
-  assert.equal(document.querySelectorAll('button[aria-label^="Create crop for "]').length, 8);
+  assert.equal(document.querySelectorAll('button[aria-label^="Save items for "]').length, 8);
   for (const metric of expectedMetrics) {
     const metricGauge = document.querySelector(`button[aria-label^="${metric}:"]`);
-    const createButton = document.querySelector(`button[aria-label="Create crop for ${metric} attribute"]`);
+    const createButton = document.querySelector(`button[aria-label="Save items for ${metric} attribute"]`);
     assert.ok(createButton);
     assert.equal(metricGauge.parentElement.contains(createButton), true);
   }
   for (const metric of expectedMetrics) {
-    await click(`button[aria-label="Create crop for ${metric} attribute"]`);
+    await click(`button[aria-label="Save items for ${metric} attribute"]`);
   }
   assert.equal(cropTargetOpenRequests.length, 5);
   for (const [index, metric] of expectedMetrics.entries()) {
@@ -1084,7 +1084,7 @@ test("all metric crop actions use selected libraries and collections", async () 
   await click('button[aria-label^="Y:"]');
   await click('button[aria-label^="A:"]');
   await click('button[aria-label^="B:"]');
-  assert.equal(document.querySelectorAll('button[aria-label^="Create crop for "]').length, 8);
+  assert.equal(document.querySelectorAll('button[aria-label^="Save items for "]').length, 8);
   await act(async () => root.unmount());
 });
 
@@ -1095,21 +1095,21 @@ test("summary crop actions retain LibraryCollectionSelector filters without char
     collectionCode: ["X", "Y"],
   });
 
-  await click('button[aria-label="Create crop for DOA attribute"]');
+  await click('button[aria-label="Save items for DOA attribute"]');
   assert.deepEqual(cropTargetOpenRequests[0], [
     ["doa"],
     ["A", "B"],
     ["X", "Y"],
     {},
   ]);
-  await click('button[aria-label="Create crop for A library"]');
+  await click('button[aria-label="Save items for A library"]');
   assert.deepEqual(cropTargetOpenRequests[1], [
     ["grubby", "age", "dead", "doa"],
     ["A"],
     ["X", "Y"],
     {},
   ]);
-  await click('button[aria-label="Create crop for X collection"]');
+  await click('button[aria-label="Save items for X collection"]');
   assert.deepEqual(cropTargetOpenRequests[2], [
     ["grubby", "age", "dead", "doa"],
     ["A", "B"],
@@ -1122,11 +1122,11 @@ test("summary crop actions retain LibraryCollectionSelector filters without char
 test("library, metric, and collection crop actions use card fallbacks without selections", async () => {
   cropTargetOpenRequests.length = 0;
   const root = await renderSummary(targetState(healthyData()));
-  const createButtons = [...document.querySelectorAll('button[aria-label^="Create crop for "]')];
+  const createButtons = [...document.querySelectorAll('button[aria-label^="Save items for "]')];
   assert.equal(createButtons.length, 8);
   assert.ok(createButtons.every((button) => !button.disabled));
 
-  await click('button[aria-label="Create crop for A library"]');
+  await click('button[aria-label="Save items for A library"]');
   assert.deepEqual(cropTargetOpenRequests[0], [
     ["grubby", "age", "dead", "doa"],
     ["A"],
@@ -1135,7 +1135,7 @@ test("library, metric, and collection crop actions use card fallbacks without se
   ]);
   assert.equal(document.querySelector('button[aria-label^="A:"]').getAttribute("aria-selected"), "false");
 
-  await click('button[aria-label="Create crop for Grubby attribute"]');
+  await click('button[aria-label="Save items for Grubby attribute"]');
   assert.deepEqual(cropTargetOpenRequests[1], [
     ["grubby"],
     [],
@@ -1144,7 +1144,7 @@ test("library, metric, and collection crop actions use card fallbacks without se
   ]);
   assert.equal(document.querySelector('button[aria-label^="Grubby:"]').getAttribute("aria-selected"), "true");
 
-  await click('button[aria-label="Create crop for X collection"]');
+  await click('button[aria-label="Save items for X collection"]');
   assert.deepEqual(cropTargetOpenRequests[2], [
     ["grubby", "age", "dead", "doa"],
     [],
@@ -1166,7 +1166,7 @@ test("library and collection crop actions replace their own side of the targetin
   await click('button[aria-label^="Old:"]');
   await click('button[aria-label^="Grubby:"]');
 
-  await click('button[aria-label="Create crop for A library"]');
+  await click('button[aria-label="Save items for A library"]');
   assert.deepEqual(cropTargetOpenRequests[0], [
     ["grubby", "age"],
     ["A"],
@@ -1174,14 +1174,14 @@ test("library and collection crop actions replace their own side of the targetin
     {},
   ]);
   assert.match(cropScopeSummaries[0], /unhealthy Grubby and Old items at A in X, Y/);
-  await click('button[aria-label="Create crop for X collection"]');
+  await click('button[aria-label="Save items for X collection"]');
   assert.deepEqual(cropTargetOpenRequests[1], [
     ["grubby", "age"],
     ["A", "B"],
     ["X"],
     {},
   ]);
-  await click('button[aria-label="Create crop for Old attribute"]');
+  await click('button[aria-label="Save items for Old attribute"]');
   assert.deepEqual(cropTargetOpenRequests[2], [
     ["age"],
     ["A", "B"],

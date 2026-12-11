@@ -62,13 +62,10 @@ import {
 import { resolveTargetCropScope } from "./grubbyCrop";
 import {
   estimateCropSize,
-  getCropLimitReason,
   getCropOnlyLimitNote,
   getExportLimitReason,
 } from "./cropSizeLimit";
 
-// On web the crop dialog also offers Export CSV, which takes selections too large to crop.
-const CAN_EXPORT_CSV = Platform.OS === "web";
 
 type Props = {
   healthyItems: TargetDataState;
@@ -119,8 +116,8 @@ const HELP_TEXT = [
     "Within a group, items combine (any of them); across groups, items must match all groups.",
   "Editing limits: Edit limits on a card changes that card's limits. In the Targeting panel it changes every " +
     "targeted library and collection at once with the same values, and only for the health attributes you targeted.",
-  "Creating crops: Create crop on a card makes a crop of that card's unhealthy items, narrowed by anything else " +
-    "you targeted. In the Targeting panel it makes a crop of everything targeted.",
+  "Saving: Save on a card saves that card's unhealthy items, narrowed by anything else you targeted, " +
+    "as a crop or as a spreadsheet. In the Targeting panel it saves everything targeted.",
   "Hiding: Hide healthy items only removes cards that are within target from view. " +
     "It never changes any numbers, and targeted cards stay visible. " +
     "Target unhealthy items targets every card that is over target, the same cards Hide healthy items keeps. " +
@@ -286,7 +283,7 @@ const TargetsSummaryChart: React.FC<Props> = ({
     });
   };
   // Scope errors are left for the save dialog to report; only a known oversize selection is blocked.
-  // `blocked` stops the dialog opening; `saveNote` opens it with Save disabled so Export CSV can be used.
+  // `blocked` stops the dialog opening; `saveNote` opens it on Spreadsheet, with saving a crop disabled.
   type CropLimits = { blocked: string | null; saveNote: string | null };
   const cropLimitCache = new Map<string, CropLimits>();
   const getCropLimitsFor = (
@@ -298,9 +295,7 @@ const TargetsSummaryChart: React.FC<Props> = ({
     if (cached) return cached;
     const scope = resolveCropScope(fallback);
     const size = scope.error ? null : estimateCropSize(healthyItems.data, metrics, scope);
-    const limits = CAN_EXPORT_CSV
-      ? { blocked: getExportLimitReason(size), saveNote: getCropOnlyLimitNote(size) }
-      : { blocked: getCropLimitReason(size), saveNote: null };
+    const limits = { blocked: getExportLimitReason(size), saveNote: getCropOnlyLimitNote(size) };
     cropLimitCache.set(key, limits);
     return limits;
   };
@@ -798,8 +793,8 @@ const TargetsSummaryChart: React.FC<Props> = ({
             onCreateCrop={() => openSummaryCrop(selectedMetrics)}
             canCreateCrop={hasData && !metricCropSave.isSaving && toolbarCropNote === null}
             cropLabel={toolbarCropSize === null
-              ? CAN_EXPORT_CSV ? "Create crop / export" : "Create crop"
-              : `${CAN_EXPORT_CSV ? "Create crop / export" : "Create crop"} (about ${toolbarCropSize.toLocaleString("en-US")} items)`}
+              ? "Save"
+              : `Save (about ${toolbarCropSize.toLocaleString("en-US")} items)`}
             cropNote={toolbarCropNote}
             actionNotice={actionNotice}
           />

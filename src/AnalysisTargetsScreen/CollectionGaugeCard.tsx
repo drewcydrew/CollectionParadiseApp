@@ -436,7 +436,7 @@ const CollectionGaugeCard: React.FC<Props> = ({
       {!simplified && (
         <CardActions
           editLabel={`Edit target for ${label} collection`}
-          cropLabel={`Create crop for ${label} collection`}
+          cropLabel={`Save items for ${label} collection`}
           onEdit={onEditMetricValue}
           onCrop={onCreateCrop}
           cropDisabled={createCropDisabled}

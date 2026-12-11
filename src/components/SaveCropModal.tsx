@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
@@ -15,6 +15,11 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
 import { lightColours } from "../styles/colours";
 import { CROP_TYPE_OPTIONS } from "../utils/cropType";
+import {
+  SPREADSHEET_FORMAT_OPTIONS,
+  SPREADSHEET_FORMAT_SHORT_LABEL,
+  type SpreadsheetFormat,
+} from "../utils/spreadsheetExport";
 
 export interface SaveCropAdvancedOptions {
   expanded: boolean;
@@ -24,6 +29,20 @@ export interface SaveCropAdvancedOptions {
   panel?: React.ReactNode;
   onToggle: () => void;
 }
+
+/** Lets the dialog save the items as a spreadsheet file instead of a crop. */
+export interface SaveSpreadsheetOptions {
+  format: SpreadsheetFormat;
+  onFormatChange: (format: SpreadsheetFormat) => void;
+  /** Exports in the current format. The name field is used for the file name. */
+  onExport: () => void;
+  /** When true: controls are disabled and exportingLabel is shown next to spinner. */
+  isExporting?: boolean;
+  /** Label shown next to spinner during export. Default: "Preparing spreadsheet…" */
+  exportingLabel?: string;
+}
+
+export type SaveMode = "crop" | "spreadsheet";
 
 export interface SaveCropModalProps {
   visible: boolean;
@@ -47,20 +66,23 @@ export interface SaveCropModalProps {
   savingLabel?: string;
   /** Error message rendered below the loading row. */
   errorText?: string | null;
+  /** Informational message rendered below the loading row, e.g. what an export contained. */
+  noticeText?: string | null;
   /** Currently selected crop type. When provided, a type selector is rendered below the name input. */
   cropType?: string;
   onCropTypeChange?: (type: string) => void;
   /** When provided, the crop type chips and any extra panel sit behind an expandable toggle row. */
   advanced?: SaveCropAdvancedOptions | null;
+  /** Screen-specific controls that apply to both a crop and a spreadsheet, shown above the "Save as" choice. */
+  options?: React.ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
-  /** When provided, an "Export CSV" button is shown that downloads the items without saving a crop. */
-  onExport?: () => void;
-  /** When true: controls are disabled and exportingLabel is shown next to spinner. */
-  isExporting?: boolean;
-  /** Label shown next to spinner during export. Default: "Preparing CSV…" */
-  exportingLabel?: string;
-  /** When set, Save is disabled and this note explains why; Export stays available. */
+  /** When provided, the dialog offers "Save as: Crop | Spreadsheet". Crop is the default. */
+  spreadsheet?: SaveSpreadsheetOptions | null;
+  /**
+   * When set, saving a crop is unavailable and this note explains why. With `spreadsheet`
+   * the dialog opens on Spreadsheet so the items can still be exported.
+   */
   saveDisabledReason?: string | null;
 }
 
@@ -78,21 +100,82 @@ const SaveCropModal: React.FC<SaveCropModalProps> = ({
   fetchingLabel = "Fetching full data…",
   savingLabel = "Saving crop…",
   errorText,
+  noticeText,
   cropType,
   onCropTypeChange,
   advanced,
+  options,
   onConfirm,
   onCancel,
-  onExport,
-  isExporting = false,
-  exportingLabel = "Preparing CSV…",
+  spreadsheet,
   saveDisabledReason,
 }) => {
   const { colours } = useTheme();
   const themedStyles = styles(colours);
+  const [mode, setMode] = useState<SaveMode>("crop");
+
+  // Each time the dialog opens it favours a crop, unless the selection cannot be cropped.
+  useEffect(() => {
+    if (visible) setMode(spreadsheet && saveDisabledReason ? "spreadsheet" : "crop");
+    // Only re-run on open: a reason that appears later (e.g. a custom threshold) keeps the user's choice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible]);
+
+  const isExporting = spreadsheet?.isExporting ?? false;
   const isLocked = isFetching || isSaving || isExporting;
-  const isSaveDisabled = isLocked || Boolean(saveDisabledReason);
-  const showCropType = !advanced || advanced.expanded;
+  const activeMode: SaveMode = spreadsheet ? mode : "crop";
+  const isCropMode = activeMode === "crop";
+  const isPrimaryDisabled = isLocked || (isCropMode && Boolean(saveDisabledReason));
+  const showCropType = isCropMode && (!advanced || advanced.expanded);
+
+  const handlePrimary = () => {
+    if (isPrimaryDisabled) return;
+    if (isCropMode) onConfirm();
+    else spreadsheet?.onExport();
+  };
+
+  const primaryLabel = isFetching
+    ? "Fetching…"
+    : isSaving
+      ? "Saving…"
+      : isExporting
+        ? "Exporting…"
+        : !spreadsheet
+          ? "Save"
+          : isCropMode
+            ? "Save crop"
+            : `Export ${SPREADSHEET_FORMAT_SHORT_LABEL[spreadsheet.format]}`;
+
+  const loadingLabel = isExporting
+    ? spreadsheet?.exportingLabel ?? "Preparing spreadsheet…"
+    : isFetching
+      ? fetchingLabel
+      : savingLabel;
+
+  const renderChoice = <T extends string>(
+    value: T,
+    label: string,
+    selected: boolean,
+    onPress: (value: T) => void,
+    role: "radio" | "button" = "radio",
+  ) => (
+    <TouchableOpacity
+      key={value}
+      style={[
+        themedStyles.chip,
+        selected && themedStyles.chipActive,
+        isLocked && { opacity: 0.5 },
+      ]}
+      onPress={() => !isLocked && onPress(value)}
+      disabled={isLocked}
+      accessibilityRole={role}
+      accessibilityState={{ checked: selected, disabled: isLocked }}
+    >
+      <Text style={[themedStyles.chipText, selected && themedStyles.chipTextActive]}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
 
   return (
     <Modal
@@ -116,7 +199,7 @@ const SaveCropModal: React.FC<SaveCropModalProps> = ({
 
           <TextInput
             style={[themedStyles.input, isLocked && { opacity: 0.5 }]}
-            placeholder="Enter crop name"
+            placeholder={isCropMode ? "Enter crop name" : "Enter file name"}
             placeholderTextColor={colours.idleText}
             value={cropName}
             onChangeText={onCropNameChange}
@@ -126,12 +209,53 @@ const SaveCropModal: React.FC<SaveCropModalProps> = ({
             editable={!isLocked}
             autoCapitalize="words"
             returnKeyType="done"
-            onSubmitEditing={() => {
-              if (!isSaveDisabled) onConfirm();
-            }}
+            accessibilityLabel={isCropMode ? "Crop name" : "File name"}
+            onSubmitEditing={handlePrimary}
           />
 
-          {advanced ? (
+          {options ? <View style={themedStyles.optionsSection}>{options}</View> : null}
+
+          {spreadsheet ? (
+            <View style={themedStyles.typeSection}>
+              <Text style={themedStyles.typeLabel}>Save as</Text>
+              <View style={themedStyles.segmented} accessibilityRole="radiogroup">
+                {(["crop", "spreadsheet"] as const).map((value) => {
+                  const selected = activeMode === value;
+                  return (
+                    <TouchableOpacity
+                      key={value}
+                      style={[
+                        themedStyles.segment,
+                        selected && themedStyles.segmentActive,
+                        isLocked && { opacity: 0.5 },
+                      ]}
+                      onPress={() => !isLocked && setMode(value)}
+                      disabled={isLocked}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected, disabled: isLocked }}
+                      accessibilityLabel={value === "crop" ? "Save as crop" : "Save as spreadsheet"}
+                    >
+                      <Ionicons
+                        name={value === "crop" ? "leaf-outline" : "document-text-outline"}
+                        size={15}
+                        color={selected ? "#fff" : colours.text}
+                      />
+                      <Text
+                        style={[
+                          themedStyles.segmentText,
+                          selected && themedStyles.chipTextActive,
+                        ]}
+                      >
+                        {value === "crop" ? "Crop" : "Spreadsheet"}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
+          {isCropMode && advanced ? (
             <TouchableOpacity
               style={[themedStyles.advancedToggle, isLocked && { opacity: 0.5 }]}
               onPress={advanced.onToggle}
@@ -149,7 +273,7 @@ const SaveCropModal: React.FC<SaveCropModalProps> = ({
             </TouchableOpacity>
           ) : null}
 
-          {advanced?.expanded ? advanced.panel : null}
+          {isCropMode && advanced?.expanded ? advanced.panel : null}
 
           {showCropType && cropType !== undefined && onCropTypeChange ? (
             <View style={themedStyles.typeSection}>
@@ -160,32 +284,14 @@ const SaveCropModal: React.FC<SaveCropModalProps> = ({
                 style={themedStyles.chipScroll}
                 contentContainerStyle={themedStyles.chipRow}
               >
-                {CROP_TYPE_OPTIONS.map((option) => (
-                  <TouchableOpacity
-                    key={option}
-                    style={[
-                      themedStyles.chip,
-                      cropType === option && themedStyles.chipActive,
-                      isLocked && { opacity: 0.5 },
-                    ]}
-                    onPress={() => !isLocked && onCropTypeChange(option)}
-                    disabled={isLocked}
-                  >
-                    <Text
-                      style={[
-                        themedStyles.chipText,
-                        cropType === option && themedStyles.chipTextActive,
-                      ]}
-                    >
-                      {option}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+                {CROP_TYPE_OPTIONS.map((option) =>
+                  renderChoice(option, option, cropType === option, onCropTypeChange),
+                )}
               </ScrollView>
             </View>
           ) : null}
 
-          {!hideOpenAfterSaving && (
+          {isCropMode && !hideOpenAfterSaving && (
             <TouchableOpacity
               style={themedStyles.checkboxRow}
               onPress={() =>
@@ -193,6 +299,8 @@ const SaveCropModal: React.FC<SaveCropModalProps> = ({
               }
               activeOpacity={0.7}
               disabled={isLocked}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: openAfterSaving, disabled: isLocked }}
             >
               <View
                 style={[
@@ -210,17 +318,38 @@ const SaveCropModal: React.FC<SaveCropModalProps> = ({
             </TouchableOpacity>
           )}
 
+          {!isCropMode && spreadsheet ? (
+            <View style={themedStyles.typeSection}>
+              <Text style={themedStyles.typeLabel}>Format</Text>
+              <View style={themedStyles.chipRow}>
+                {SPREADSHEET_FORMAT_OPTIONS.map((option) =>
+                  renderChoice(
+                    option.value,
+                    option.label,
+                    spreadsheet.format === option.value,
+                    spreadsheet.onFormatChange,
+                  ),
+                )}
+              </View>
+              <Text style={themedStyles.helpText}>
+                Item details are exported without saving a crop.
+              </Text>
+            </View>
+          ) : null}
+
           {isLocked && (
             <View style={themedStyles.loadingRow}>
               <ActivityIndicator size="small" color={colours.text} />
-              <Text style={themedStyles.loadingText}>
-                {isExporting ? exportingLabel : isFetching ? fetchingLabel : savingLabel}
-              </Text>
+              <Text style={themedStyles.loadingText}>{loadingLabel}</Text>
             </View>
           )}
 
-          {saveDisabledReason ? (
+          {isCropMode && saveDisabledReason ? (
             <Text style={themedStyles.noteText}>{saveDisabledReason}</Text>
+          ) : null}
+
+          {noticeText ? (
+            <Text style={themedStyles.noteText}>{noticeText}</Text>
           ) : null}
 
           {errorText ? (
@@ -236,40 +365,25 @@ const SaveCropModal: React.FC<SaveCropModalProps> = ({
               ]}
               onPress={onCancel}
               disabled={isLocked}
+              accessibilityRole="button"
             >
               <Text style={themedStyles.secondaryButtonText}>Cancel</Text>
             </TouchableOpacity>
-            {onExport ? (
-              <TouchableOpacity
-                style={[
-                  themedStyles.button,
-                  themedStyles.exportButton,
-                  isLocked && { opacity: 0.4 },
-                ]}
-                onPress={onExport}
-                disabled={isLocked}
-                accessibilityRole="button"
-                accessibilityLabel="Export items as CSV without saving a crop"
-              >
-                <Ionicons name="download-outline" size={15} color={colours.primary} />
-                <Text style={themedStyles.exportButtonText}>
-                  {isExporting ? "Exporting…" : "Export CSV"}
-                </Text>
-              </TouchableOpacity>
-            ) : null}
             <TouchableOpacity
               style={[
                 themedStyles.button,
                 themedStyles.primaryButton,
-                isSaveDisabled && { opacity: 0.4 },
+                isPrimaryDisabled && { opacity: 0.4 },
               ]}
-              onPress={onConfirm}
-              disabled={isSaveDisabled}
-              accessibilityState={{ disabled: isSaveDisabled }}
+              onPress={handlePrimary}
+              disabled={isPrimaryDisabled}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: isPrimaryDisabled }}
             >
-              <Text style={themedStyles.buttonText}>
-                {isFetching ? "Fetching…" : isSaving ? "Saving…" : "Save"}
-              </Text>
+              {!isCropMode && !isLocked ? (
+                <Ionicons name="download-outline" size={15} color="#fff" />
+              ) : null}
+              <Text style={themedStyles.buttonText}>{primaryLabel}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -346,6 +460,40 @@ const styles = (colours: typeof lightColours) =>
     typeSection: {
       width: "100%",
       marginBottom: 16,
+    },
+    optionsSection: {
+      width: "100%",
+      marginBottom: 8,
+    },
+    segmented: {
+      flexDirection: "row",
+      width: "100%",
+      borderWidth: 1,
+      borderColor: colours.border,
+      borderRadius: 6,
+      overflow: "hidden",
+    },
+    segment: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      paddingVertical: 8,
+      backgroundColor: colours.panelBackground,
+    },
+    segmentActive: {
+      backgroundColor: colours.primary,
+    },
+    segmentText: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: colours.text,
+    },
+    helpText: {
+      fontSize: 12,
+      color: colours.idleText,
+      marginTop: 8,
     },
     typeLabel: {
       fontSize: 13,
@@ -449,20 +597,11 @@ const styles = (colours: typeof lightColours) =>
     primaryButton: {
       backgroundColor: colours.primary,
       borderColor: colours.primary,
+      gap: 6,
     },
     secondaryButton: {
       backgroundColor: colours.panelBackground,
       borderColor: colours.border,
-    },
-    exportButton: {
-      backgroundColor: colours.background,
-      borderColor: colours.primary,
-      gap: 6,
-    },
-    exportButtonText: {
-      color: colours.primary,
-      fontSize: 13,
-      fontWeight: "600",
     },
     buttonText: {
       color: "#fff",

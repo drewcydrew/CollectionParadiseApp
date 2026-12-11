@@ -9,8 +9,8 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../context/ThemeContext";
-import BarcodeCropForm from "./BarcodeCropForm";
-import BulkCropForm from "./BulkCropForm";
+import BarcodeSaveModal from "./BarcodeSaveModal";
+import Button from "../Button";
 import { ChartData, ChartSection } from "../../types/types";
 import type { TableExportSnapshot } from "./ChartExporter";
 
@@ -236,6 +236,7 @@ const TableChart: React.FC<TableChartProps> = ({
     () => new Set(),
   );
   const [bulkCropOpen, setBulkCropOpen] = useState(false);
+  const [saveRow, setSaveRow] = useState<TableRow | null>(null);
   const [sortKey, setSortKey] = useState<ColumnKey | TextSortKey>("count");
   const [sortDesc, setSortDesc] = useState(true);
   // Top Authors rows are authors, so they get the same selection, crop and barcode actions as titles
@@ -586,63 +587,36 @@ const TableChart: React.FC<TableChartProps> = ({
           </Text>
         </TouchableOpacity>
         {hasTitleActions && (
-          <TouchableOpacity
+          <Button
+            label={`Save (${selectedTitles.length})`}
+            icon="save-outline"
+            variant="primary"
+            size="sm"
             onPress={() => setBulkCropOpen(true)}
             disabled={selectedTitles.length === 0}
-            style={[
-              styles.toggle,
-              selectedTitles.length === 0 && styles.toolbarButtonDisabled,
-            ]}
-            accessibilityRole="button"
-            accessibilityLabel="Create crop from selected titles"
-          >
-            <Text style={styles.toggleText}>
-              Create as crop ({selectedTitles.length})
-            </Text>
-          </TouchableOpacity>
+            accessibilityLabel={`Save selected ${isTopAuthors ? "authors" : "titles"} as a crop or spreadsheet`}
+          />
         )}
         {valueType === "average" && (
           <Text style={styles.note}>Checkouts and price per item</Text>
         )}
       </View>
-      <Modal
+      <BarcodeSaveModal
         visible={bulkCropOpen && selectedTitles.length > 0}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setBulkCropOpen(false)}
-      >
-        <TouchableOpacity
-          style={styles.dropdownOverlay}
-          activeOpacity={1}
-          onPress={() => setBulkCropOpen(false)}
-        >
-          <View
-            style={[styles.dropdownModal, styles.bulkCropModal]}
-            accessibilityViewIsModal
-          >
-            <View style={styles.dropdownHeader}>
-              <Text style={styles.dropdownHeaderText} numberOfLines={1}>
-                Create crop
-              </Text>
-              <TouchableOpacity
-                onPress={() => setBulkCropOpen(false)}
-                style={styles.dropdownCloseButton}
-                accessibilityRole="button"
-                accessibilityLabel="Close crop form"
-              >
-                <Ionicons name="close" size={20} color={colours.text} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={styles.bulkCropScroll}>
-              <BulkCropForm
-                titles={selectedTitles}
-                itemNoun={isTopAuthors ? "author" : "title"}
-                onOpenedInHarvest={() => setBulkCropOpen(false)}
-              />
-            </ScrollView>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+        onClose={() => setBulkCropOpen(false)}
+        title={`Save selected ${isTopAuthors ? "authors" : "titles"}`}
+        titles={selectedTitles}
+        itemNoun={isTopAuthors ? "author" : "title"}
+        defaultName={`Selected ${isTopAuthors ? "authors" : "titles"}`}
+      />
+      <BarcodeSaveModal
+        visible={saveRow !== null}
+        onClose={() => setSaveRow(null)}
+        title={`Save ${saveRow?.category ?? ""}`}
+        titles={saveRow ? [saveRow] : []}
+        itemNoun={isTopAuthors ? "author" : "title"}
+        defaultName={saveRow?.category ?? "Selected titles"}
+      />
       <Modal
         visible={barcodeRow !== null}
         transparent
@@ -680,11 +654,21 @@ const TableChart: React.FC<TableChartProps> = ({
               ))}
             </ScrollView>
             {barcodeRow && (
-              <BarcodeCropForm
-                categoryName={barcodeRow.category}
-                barcodes={barcodeRow.itemBarcodes}
-                onOpenedInHarvest={() => setBarcodeRow(null)}
-              />
+              <View style={styles.barcodeSaveRow}>
+                <Button
+                  label="Save"
+                  icon="save-outline"
+                  variant="primary"
+                  size="sm"
+                  disabled={barcodeRow.itemBarcodes.length === 0}
+                  onPress={() => {
+                    // Close the list first so the save dialog is not stacked over it.
+                    setSaveRow(barcodeRow);
+                    setBarcodeRow(null);
+                  }}
+                  accessibilityLabel={`Save ${barcodeRow.category} as a crop or spreadsheet`}
+                />
+              </View>
             )}
           </View>
         </TouchableOpacity>
@@ -1102,9 +1086,13 @@ const createStyles = (colours: any) =>
       borderColor: colours.primary,
     },
     selectCell: { alignItems: "center", justifyContent: "center" },
-    toolbarButtonDisabled: { opacity: 0.5 },
-    bulkCropModal: { maxHeight: "85%" },
-    bulkCropScroll: { flexGrow: 0 },
+    barcodeSaveRow: {
+      flexDirection: "row",
+      justifyContent: "flex-end",
+      padding: 12,
+      borderTopWidth: 1,
+      borderTopColor: colours.border,
+    },
     headerControlCell: {
       flexDirection: "row",
       alignItems: "center",

@@ -27,6 +27,7 @@ const createdCrops = [];
 const navigations = [];
 const book = { humeLibraryData: { item_barcode: "123" } };
 const pickerSeeds = [];
+const spreadsheetExports = [];
 const originalLoad = Module._load;
 Module._load = function (request, parent, isMain) {
   if (request === "react-native") return {
@@ -60,12 +61,21 @@ Module._load = function (request, parent, isMain) {
       return [book];
     },
   };
+  if (request === "../context/SaveCropPreferencesContext") return {
+    useSaveCropPreferences: () => ({ spreadsheetFormat: "xlsx", setSpreadsheetFormat: async () => {} }),
+  };
+  if (request === "../utils/itemSpreadsheetExport") return {
+    exportItemsAsSpreadsheet: async (request) => {
+      spreadsheetExports.push(request);
+      return "file.xlsx";
+    },
+  };
   if (request === "../api/cropSavePreprocessing") return {
     prepareBooksForCropSave: async (_server, books) => books,
   };
   if (request === "../components/SaveCropModal") return {
     __esModule: true,
-    default: ({ visible, title, onConfirm, errorText, advanced }) => visible
+    default: ({ visible, title, onConfirm, errorText, advanced, spreadsheet }) => visible
       ? React.createElement("div", { "data-testid": "crop-modal" },
           React.createElement("span", null, title),
           errorText && React.createElement("span", null, errorText),
@@ -75,6 +85,10 @@ Module._load = function (request, parent, isMain) {
           }, advanced.label),
           advanced && advanced.expanded && React.createElement("span", { "data-testid": "advanced-open" }),
           advanced && advanced.expanded && advanced.panel,
+          spreadsheet && React.createElement("button", {
+            "data-testid": "export-spreadsheet",
+            onClick: spreadsheet.onExport,
+          }, spreadsheet.format),
           React.createElement("button", {
             "data-testid": "confirm-crop",
             onClick: onConfirm,
@@ -305,6 +319,38 @@ test("expanding a multi-attribute crop shows crop type options but keeps the tar
 
   assert.equal(requests.length, liteBefore);
   assert.equal(targetRequests.length, targetsBefore + 1);
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+test("saving as a spreadsheet exports the selection's barcodes with health reasons and saves no crop", async () => {
+  let controller;
+  const Harness = () => {
+    controller = useMetricCropSave();
+    return controller.modal;
+  };
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => root.render(React.createElement(Harness)));
+  const cropsBefore = createdCrops.length;
+  spreadsheetExports.length = 0;
+  await act(async () => controller.openTargetCrop(["doa"], ["A"], ["X"]));
+  assert.equal(container.querySelector('[data-testid="export-spreadsheet"]').textContent, "xlsx");
+  await act(async () => {
+    container.querySelector('[data-testid="export-spreadsheet"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  assert.equal(spreadsheetExports.length, 1);
+  assert.equal(spreadsheetExports[0].serverlessUrl, "server");
+  assert.deepEqual(spreadsheetExports[0].barcodes, ["123"]);
+  assert.equal(spreadsheetExports[0].format, "xlsx");
+  assert.equal(typeof spreadsheetExports[0].healthReasons, "object");
+  assert.match(spreadsheetExports[0].name, /DOA/);
+  assert.equal(createdCrops.length, cropsBefore);
+  // The dialog closes once the file is saved.
+  assert.equal(container.querySelector('[data-testid="crop-modal"]'), null);
   await act(async () => root.unmount());
   container.remove();
 });

@@ -266,7 +266,7 @@ const MetricGaugeCard: React.FC<Props> = ({
       </Pressable>
       <CardActions
         editLabel={`Edit ${label} target`}
-        cropLabel={`Create crop for ${label} attribute`}
+        cropLabel={`Save items for ${label} attribute`}
         onEdit={onEditMetricValue}
         onCrop={onCreateCrop}
         cropDisabled={createCropDisabled}

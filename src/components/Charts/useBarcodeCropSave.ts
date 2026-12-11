@@ -5,7 +5,6 @@ import type { Crop, TabParamList } from "../../types/types";
 import { useSettings } from "../../context/EndpointSettings";
 import { useCrop } from "../../context/crop/CropContext";
 import { useGarden } from "../../context/garden/GardenContext";
-import { useSaveCropPreferences } from "../../context/SaveCropPreferencesContext";
 import { fetchResultsByBarcodes, MAX_RESULTS_BY_BARCODES } from "../../api/results";
 import { prepareBooksForCropSave } from "../../api/cropSavePreprocessing";
 import { DEFAULT_CROP_TYPE } from "../../utils/cropType";
@@ -17,20 +16,21 @@ type CreateBarcodeCropRequest = {
   barcodes: string[];
   name: string;
   openInHarvest: boolean;
+  /** Defaults to the standard crop type. */
+  cropType?: string;
 };
 
 export const useBarcodeCropSave = () => {
   const { serverlessUrl } = useSettings();
   const { activeGardenId } = useGarden();
   const { createAndLoadCrop } = useCrop();
-  const { openAfterSaving } = useSaveCropPreferences();
   const navigation = useNavigation<BottomTabNavigationProp<TabParamList, "Analysis">>();
   const [phase, setPhase] = useState<BarcodeCropPhase>(null);
   const savingRef = useRef(false);
   const contextRef = useRef({ serverlessUrl, activeGardenId });
   contextRef.current = { serverlessUrl, activeGardenId };
 
-  const createCrop = async ({ barcodes, name, openInHarvest }: CreateBarcodeCropRequest) => {
+  const createCrop = async ({ barcodes, name, openInHarvest, cropType = DEFAULT_CROP_TYPE }: CreateBarcodeCropRequest) => {
     if (savingRef.current) throw new Error("A crop is already being created.");
     if (!name.trim()) throw new Error("Please enter a crop name.");
     if (!serverlessUrl) throw new Error("No server is configured. Select a server and try again.");
@@ -50,7 +50,7 @@ export const useBarcodeCropSave = () => {
           }
         },
         onSaving: () => setPhase("saving"),
-        create: (books) => createAndLoadCrop(gardenId, name.trim(), undefined, DEFAULT_CROP_TYPE, books),
+        create: (books) => createAndLoadCrop(gardenId, name.trim(), undefined, cropType, books),
       });
       if (openInHarvest) {
         navigation.navigate("Harvest", { cropId: crop.id, clearFilters: true });
@@ -62,5 +62,5 @@ export const useBarcodeCropSave = () => {
     }
   };
 
-  return { createCrop, phase, openAfterSaving };
+  return { createCrop, phase };
 };

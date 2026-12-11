@@ -27,11 +27,8 @@ import {
 } from "./grubbyCrop";
 import type { CollectedBarcodes, MetricCropPair } from "./grubbyCrop";
 import { MAX_EXPORT_ITEMS, getCropOnlyLimitNote, getExportLimitReason } from "./cropSizeLimit";
-import { exportItemsCsv } from "../api/itemExport";
-import { downloadTextFile, toSafeFileName } from "../utils/downloadFile";
-
-/** CSV export runs in the browser only: it downloads a file rather than saving a crop. */
-const CAN_EXPORT_CSV = Platform.OS === "web";
+import { exportItemsAsSpreadsheet } from "../utils/itemSpreadsheetExport";
+import { useSaveCropPreferences } from "../context/SaveCropPreferencesContext";
 
 type Options = {
   cropNamePrefix?: string;
@@ -80,6 +77,7 @@ export const useMetricCropSave = () => {
   const { activeGardenId } = useGarden();
   const { createAndLoadCrop } = useCrop();
   const navigation = useNavigation<BottomTabNavigationProp<TabParamList, "Targets">>();
+  const { spreadsheetFormat, setSpreadsheetFormat } = useSaveCropPreferences();
   const [modalVisible, setModalVisible] = useState(false);
   const [modalTitle, setModalTitle] = useState("Save Grubby Selection");
   const [cropName, setCropName] = useState("");
@@ -126,7 +124,7 @@ export const useMetricCropSave = () => {
     setModalTitle(options.modalTitle ?? `Save ${metricLabel} Selection`);
     setCropType("Weed");
     setCropError(null);
-    setCropLimitNote(CAN_EXPORT_CSV ? options.cropLimitReason ?? null : null);
+    setCropLimitNote(options.cropLimitReason ?? null);
     setTargetCropSelection(null);
     setCropPairs(null);
     setAdvancedOpen(false);
@@ -158,7 +156,7 @@ export const useMetricCropSave = () => {
     setCropType(HEALTH_CROP_TYPE);
     setScopeSummary(options.scopeSummary ?? null);
     setCropError(null);
-    setCropLimitNote(CAN_EXPORT_CSV ? options.cropLimitReason ?? null : null);
+    setCropLimitNote(options.cropLimitReason ?? null);
     setCropPairs(null);
     setTargetCropSelection(null);
     setAdvancedOpen(false);
@@ -233,10 +231,8 @@ export const useMetricCropSave = () => {
     );
   };
 
-  // Save is disabled for selections that are too large to crop but small enough to export.
-  const saveDisabledReason = !CAN_EXPORT_CSV
-    ? null
-    : customActive
+  // Saving a crop is disabled for selections that are too large to crop but small enough to export.
+  const saveDisabledReason = customActive
       ? customSelection?.limitReason && customSelection.count <= MAX_EXPORT_ITEMS
         ? getCropOnlyLimitNote(customSelection.count)
         : null
@@ -310,7 +306,7 @@ export const useMetricCropSave = () => {
     }
   };
 
-  // Resolves the current selection to barcodes and downloads them as CSV. No crop is saved.
+  // Resolves the current selection to barcodes and saves them as a spreadsheet. No crop is saved.
   const confirmExport = async () => {
     if (savingCropRef.current) return;
     if (!customActive && !cropPairs && !targetCropSelection) return;
@@ -345,17 +341,17 @@ export const useMetricCropSave = () => {
         throw new Error("The server changed while fetching items. Please try again.");
       }
 
-      const fileName = toSafeFileName(cropName || modalTitle, "csv", "items-export");
       const healthReasons = Object.fromEntries(
         Array.from(collected.reasons, ([barcode, reasons]) => [barcode, reasons.map(String)]),
       );
-      const { csv } = await exportItemsCsv(
+      await exportItemsAsSpreadsheet({
         serverlessUrl,
-        Array.from(collected.barcodes),
+        barcodes: Array.from(collected.barcodes),
         healthReasons,
-        fileName,
-      );
-      downloadTextFile(csv, fileName, "text/csv;charset=utf-8");
+        name: cropName.trim() || modalTitle,
+        format: spreadsheetFormat,
+      });
+      setModalVisible(false);
     } catch (err) {
       console.error("Could not export metric selection:", err);
       setCropError(err instanceof Error ? err.message : "Could not export the items. Please try again.");
@@ -378,7 +374,7 @@ export const useMetricCropSave = () => {
             collections={customScope.collections}
             initialThreshold={customScope.seedThreshold}
             onChange={handleCustomSelection}
-            exportAvailable={CAN_EXPORT_CSV}
+            exportAvailable
           />
         ) : null,
         onToggle: advancedOpen ? closeCustom : openCustom,
@@ -413,11 +409,15 @@ export const useMetricCropSave = () => {
       hideOpenAfterSaving
       isFetching={cropPhase === "fetching"}
       isSaving={cropPhase === "saving"}
-      isExporting={cropPhase === "exporting"}
       errorText={cropError}
       saveDisabledReason={saveDisabledReason}
       onConfirm={() => { void confirmSaveCrop(); }}
-      onExport={CAN_EXPORT_CSV ? () => { void confirmExport(); } : undefined}
+      spreadsheet={{
+        format: spreadsheetFormat,
+        onFormatChange: (format) => { void setSpreadsheetFormat(format); },
+        onExport: () => { void confirmExport(); },
+        isExporting: cropPhase === "exporting",
+      }}
       onCancel={() => setModalVisible(false)}
     />
   );

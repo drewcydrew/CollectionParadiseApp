@@ -943,7 +943,7 @@ const ChartDisplay: React.FC<ChartDisplayProps> = ({
                   size={17}
                   color={colours.primary || colours.text}
                 />
-                <Text style={themedStyles.exportAllButtonText}>Export</Text>
+                <Text style={themedStyles.exportAllButtonText}>Export chart</Text>
               </TouchableOpacity>
             )}
           </View>

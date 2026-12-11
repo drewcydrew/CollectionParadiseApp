@@ -36,7 +36,7 @@ type Props = {
   onCreateCrop: () => void;
   canCreateCrop: boolean;
   cropLabel: string;
-  /** Why Create crop is unavailable. */
+  /** Why Save is unavailable. */
   cropNote: string | null;
   /** Result of the last card Edit press that could not open an editor. */
   actionNotice?: string | null;
@@ -47,7 +47,7 @@ const plural = (count: number, singular: string, pluralForm: string) =>
 
 /**
  * Targeting chips choose which items are counted (every card's numbers update). Actions then act on the
- * targets: target the unhealthy cards, hide healthy cards (view only), edit limits or create a crop.
+ * targets: target the unhealthy cards, hide healthy cards (view only), edit limits or save the items.
  */
 const SummarySelectionBar: React.FC<Props> = ({
   themed,
@@ -165,10 +165,10 @@ const SummarySelectionBar: React.FC<Props> = ({
             accessibilityHint: editLimitsNote,
             ...(Platform.OS === "web" ? { title: editLimitsNote } : {}),
           } : {})} />
-        <Button label={cropLabel} icon="leaf-outline" variant="primary" size="sm"
+        <Button label={cropLabel} icon="save-outline" variant="primary" size="sm"
           onPress={onCreateCrop}
           disabled={!canCreateCrop}
-          accessibilityLabel="Create a crop from the targeted items"
+          accessibilityLabel="Save the targeted items"
           {...(cropNote ? {
             accessibilityHint: cropNote,
             ...(Platform.OS === "web" ? { title: cropNote } : {}),

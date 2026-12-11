@@ -39,7 +39,7 @@ type Props = {
   /** Starting threshold, normally the average stored target for the crop scope. */
   initialThreshold: number;
   onChange: (selection: CustomCropSelection | null) => void;
-  /** When true the dialog offers Export CSV, so only selections over the export cap are flagged here. */
+  /** When true the dialog offers a spreadsheet export, so only selections over the export cap are flagged here. */
   exportAvailable?: boolean;
 };
 

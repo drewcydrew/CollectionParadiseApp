@@ -8,7 +8,6 @@ import {
   ActivityIndicator,
   TextInput,
   Alert,
-  Modal,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { ResultsList } from "./ResultsList";
@@ -35,6 +34,8 @@ import { useCrop } from "../context/crop/CropContext";
 import { useGarden } from "../context/garden/GardenContext";
 import { useSaveCropPreferences } from "../context/SaveCropPreferencesContext";
 import { Crop, CropCultivation } from "../types/types";
+import { exportItemsAsSpreadsheet } from "../utils/itemSpreadsheetExport";
+import { saveSpreadsheet } from "../utils/spreadsheetExport";
 import Button from "../components/Button";
 import Chip from "../components/Chip";
 import {
@@ -163,11 +164,14 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     const {
       openAfterSaving: openCropAfterSaving,
       setOpenAfterSaving: setOpenCropAfterSaving,
+      spreadsheetFormat,
+      setSpreadsheetFormat,
     } = useSaveCropPreferences();
     const [isSaving, setIsSaving] = useState(false);
     const [isFetchingForSave, setIsFetchingForSave] = useState(false);
-    const [exportModalVisible, setExportModalVisible] = useState(false);
-    const [isFetchingForExport, setIsFetchingForExport] = useState(false);
+    const [isExporting, setIsExporting] = useState(false);
+    const [exportError, setExportError] = useState<string | null>(null);
+    const [exportNotice, setExportNotice] = useState<string | null>(null);
 
     const [internalListName, setInternalListName] = useState("");
 
@@ -960,12 +964,9 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         return;
       }
 
-      if (itemsToSave.length > MAX_BOOKS_PER_CROP) {
-        const msg = `Cannot save more than ${MAX_BOOKS_PER_CROP} books in a single crop. Currently ${itemsToSave.length} items match your filters.`;
-        Platform.OS === "web" ? window.alert(msg) : Alert.alert("Error", msg);
-        return;
-      }
-
+      // Too many for a crop: the dialog still opens, on Spreadsheet.
+      setExportError(null);
+      setExportNotice(null);
       setSaveModalVisible(true);
     };
 
@@ -1080,6 +1081,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     };
 
     const handleSaveConfirm = async () => {
+      if (cropUnavailableReason) return;
       if (!cropName.trim()) {
         const msg = "Please enter a name for the crop";
         Platform.OS === "web" ? window.alert(msg) : Alert.alert("Error", msg);
@@ -1177,70 +1179,52 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     const displayItems = filteredItems.slice(0, 5000);
     const isLimited = isResultsLimited;
 
-    // Web-only: download the filtered results as CSV without creating a crop.
-    const downloadCsv = (csv: string) => {
-      const objectUrl = URL.createObjectURL(
-        new Blob([csv], { type: "text/csv;charset=utf-8" }),
-      );
-      const link = document.createElement("a");
-      try {
-        link.download = `cultivate-results-${mode}-${new Date().toISOString().slice(0, 10)}.csv`;
-        link.href = objectUrl;
-        document.body.appendChild(link);
-        link.click();
-      } finally {
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      }
-    };
+    const cropUnavailableReason =
+      filteredItems.length > MAX_BOOKS_PER_CROP
+        ? `Crops are limited to ${MAX_BOOKS_PER_CROP.toLocaleString()} items (${filteredItems.length.toLocaleString()} match your filters). Save them as a spreadsheet instead.`
+        : null;
 
-    const handleExportList = () => {
-      if (!filteredItems.length) {
-        window.alert("No items available to export with current filter settings");
-        return;
-      }
-      setExportModalVisible(true);
-    };
-
-    const handleExportAsShown = () => {
-      setExportModalVisible(false);
-      downloadCsv(buildSearchResultsCsv(filteredItems));
-    };
-
-    const handleExportWithAdditionalData = async () => {
-      // Barcodes come from filteredItems so the export matches what is shown.
+    // Saves the filtered results as a spreadsheet instead of a crop. Item details come from the
+    // dataportal, the same columns as the other save dialogs; if that fails the file has the
+    // columns shown on screen.
+    const handleExportSpreadsheet = async () => {
+      if (isExporting) return;
+      const name = cropName.trim() || `Cultivate results ${mode}`;
       const barcodes = filteredItems
         .map((item) => item.humeLibraryData?.item_barcode?.trim())
         .filter((barcode): barcode is string => Boolean(barcode));
-
-      let hydratedItems: Book[] | undefined;
+      setExportError(null);
+      setExportNotice(null);
+      setIsExporting(true);
       try {
-        setIsFetchingForExport(true);
-        if (barcodes.length > 0) {
-          hydratedItems = await fetchResultsByBarcodes(serverlessUrl, barcodes, true);
+        try {
+          if (!serverlessUrl) throw new Error("No server is configured.");
+          await exportItemsAsSpreadsheet({
+            serverlessUrl,
+            barcodes,
+            name,
+            format: spreadsheetFormat,
+          });
+          setSaveModalVisible(false);
+          return;
+        } catch (detailError) {
+          console.error("Could not export item details; saving the results as shown:", detailError);
         }
-        if (!hydratedItems?.length) {
-          throw new Error("No additional data was returned for the current results.");
-        }
-      } catch (fetchError) {
-        console.error("Error fetching additional data for export:", fetchError);
-        hydratedItems = undefined;
+        await saveSpreadsheet({
+          csv: buildSearchResultsCsv(filteredItems),
+          name,
+          format: spreadsheetFormat,
+        });
+        setExportNotice(
+          "Item details could not be fetched, so the file has the columns shown on screen.",
+        );
+      } catch (err) {
+        console.error("Could not export results:", err);
+        setExportError(
+          err instanceof Error ? err.message : "Could not export the results. Please try again.",
+        );
       } finally {
-        setIsFetchingForExport(false);
-      }
-
-      if (hydratedItems) {
-        setExportModalVisible(false);
-        downloadCsv(buildSearchResultsCsv(hydratedItems, { includeDetails: true }));
-        return;
-      }
-
-      setExportModalVisible(false);
-      const useFallback = window.confirm(
-        "Failed to fetch additional data. Export the results as shown instead?",
-      );
-      if (useFallback) {
-        downloadCsv(buildSearchResultsCsv(filteredItems));
+        setIsExporting(false);
       }
     };
 
@@ -1257,19 +1241,13 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
             </Text>
 
             <View style={themedStyles.headerActions}>
-              {isWeb && (
-                <Button
-                  label="Export"
-                  variant="secondary"
-                  size="sm"
-                  onPress={handleExportList}
-                />
-              )}
               <Button
                 label="Save"
+                icon="save-outline"
                 variant="primary"
                 size="sm"
                 onPress={handleSaveCrop}
+                accessibilityLabel="Save results as a crop or spreadsheet"
               />
             </View>
           </View>
@@ -1419,60 +1397,23 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
           }}
           isFetching={isFetchingForSave}
           isSaving={isSaving}
+          saveDisabledReason={cropUnavailableReason}
+          errorText={exportError}
+          noticeText={exportNotice}
           onConfirm={handleSaveConfirm}
           onCancel={() => setSaveModalVisible(false)}
+          spreadsheet={{
+            format: spreadsheetFormat,
+            onFormatChange: (format) => {
+              void setSpreadsheetFormat(format);
+            },
+            onExport: () => {
+              void handleExportSpreadsheet();
+            },
+            isExporting,
+          }}
         />
 
-        {/* Export Modal (web) */}
-        <Modal
-          visible={exportModalVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => {
-            if (!isFetchingForExport) setExportModalVisible(false);
-          }}
-        >
-          <View style={themedStyles.modalOverlay}>
-            <View style={themedStyles.modalContent}>
-              <Text style={themedStyles.modalTitle}>Export Results</Text>
-              <Text style={themedStyles.modalText}>
-                Export the results as shown, or fetch additional data (call number, ISBN, loans, availability) to include in the CSV.
-              </Text>
-              {isFetchingForExport && (
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 16 }}>
-                  <ActivityIndicator size="small" color={colours.primary} />
-                  <Text style={themedStyles.modalText}>Fetching additional data…</Text>
-                </View>
-              )}
-              <View style={themedStyles.modalButtonRow}>
-                <Button
-                  label="Export as shown"
-                  variant="secondary"
-                  size="sm"
-                  disabled={isFetchingForExport}
-                  onPress={handleExportAsShown}
-                />
-                <Button
-                  label="Fetch additional data"
-                  variant="primary"
-                  size="sm"
-                  loading={isFetchingForExport}
-                  disabled={isFetchingForExport}
-                  onPress={() => {
-                    void handleExportWithAdditionalData();
-                  }}
-                />
-                <Button
-                  label="Cancel"
-                  variant="secondary"
-                  size="sm"
-                  disabled={isFetchingForExport}
-                  onPress={() => setExportModalVisible(false)}
-                />
-              </View>
-            </View>
-          </View>
-        </Modal>
 
         <ItemDetailModal
           visible={detailModalVisible}
@@ -1738,34 +1679,6 @@ const styles = (
       fontSize: webTextSize(13),
       fontWeight: "600",
     },
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: "rgba(0, 0, 0, 0.5)",
-      justifyContent: "center",
-      alignItems: "center",
-    },
-    modalContent: {
-      backgroundColor: colours.background,
-      borderColor: colours.border,
-      borderWidth: 1,
-      borderRadius: 8,
-      padding: 24,
-      width: "80%",
-      maxWidth: 400,
-      alignItems: "center",
-    },
-    modalTitle: {
-      fontSize: webTextSize(18),
-      fontWeight: "bold",
-      marginBottom: 12,
-      color: colours.text,
-    },
-    modalText: {
-      fontSize: webTextSize(16),
-      marginBottom: 16,
-      textAlign: "center",
-      color: colours.text,
-    },
     modalInput: {
       width: "100%",
       borderWidth: 1,
@@ -1778,12 +1691,6 @@ const styles = (
       marginBottom: 16,
       minHeight: 80,
       maxHeight: 120,
-    },
-    modalButtonRow: {
-      flexDirection: "row",
-      justifyContent: "center",
-      gap: 16,
-      marginTop: 8,
     },
     checkboxContainer: {
       width: "100%",

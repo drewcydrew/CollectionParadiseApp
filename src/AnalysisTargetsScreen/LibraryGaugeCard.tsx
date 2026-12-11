@@ -367,7 +367,7 @@ const LibraryGaugeCard: React.FC<Props> = ({
       </Pressable>
       <CardActions
         editLabel={`Edit target for ${label} library`}
-        cropLabel={`Create crop for ${label} library`}
+        cropLabel={`Save items for ${label} library`}
         onEdit={onEditMetricValue}
         onCrop={onCreateCrop}
         cropDisabled={createCropDisabled}

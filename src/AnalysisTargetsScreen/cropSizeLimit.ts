@@ -4,12 +4,13 @@ import type {
   TargetsChartsResponse,
 } from "../api/targetsCharts";
 import { unionMatchingItems } from "./targetsScoreUtils";
+import { MAX_ITEM_EXPORT } from "../api/itemExport";
 
 /** Crops larger than this misbehave, so the summary cards do not offer to create them. */
 export const MAX_SUMMARY_CROP_ITEMS = 2000;
 
-/** CSV exports skip crop storage, so they allow far larger selections (web only). */
-export const MAX_EXPORT_ITEMS = 20000;
+/** Spreadsheet exports skip crop storage, so they allow far larger selections. */
+export const MAX_EXPORT_ITEMS = MAX_ITEM_EXPORT;
 
 type CropScope = { libraries?: string[]; collections?: string[] };
 
@@ -59,5 +60,5 @@ export const getExportLimitReason = (size: number | null): string | null =>
 /** Save-button note for a selection that can be exported but is too large to crop. */
 export const getCropOnlyLimitNote = (size: number | null): string | null =>
   size !== null && size > MAX_SUMMARY_CROP_ITEMS
-    ? `Crops are limited to ${MAX_SUMMARY_CROP_ITEMS.toLocaleString("en-US")} items (this selection has about ${size.toLocaleString("en-US")}). Use Export CSV instead.`
+    ? `Crops are limited to ${MAX_SUMMARY_CROP_ITEMS.toLocaleString("en-US")} items (this selection has about ${size.toLocaleString("en-US")}). Save it as a spreadsheet instead.`
     : null;

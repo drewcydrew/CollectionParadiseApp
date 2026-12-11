@@ -76,5 +76,5 @@ test("export limits allow up to 20,000 items and explain crop-only limits", () =
   assert.equal(getExportLimitReason(null), null);
   assert.match(getExportLimitReason(20001), /Too many items to export \(20,001\)\. Exports are limited to 20,000/);
   assert.equal(getCropOnlyLimitNote(MAX_SUMMARY_CROP_ITEMS), null);
-  assert.match(getCropOnlyLimitNote(7400), /Crops are limited to 2,000 items \(this selection has about 7,400\)\. Use Export CSV instead\./);
+  assert.match(getCropOnlyLimitNote(7400), /Crops are limited to 2,000 items \(this selection has about 7,400\)\. Save it as a spreadsheet instead\./);
 });

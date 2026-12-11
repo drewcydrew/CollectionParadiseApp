@@ -3,10 +3,13 @@
  * Native callers should write the file and share it instead.
  */
 export const downloadTextFile = (content: string, fileName: string, mimeType: string): void => {
+  downloadBlob(new Blob([content], { type: mimeType }), fileName);
+};
+
+const downloadBlob = (blob: Blob, fileName: string): void => {
   if (typeof document === "undefined" || typeof URL === "undefined") {
     throw new Error("File downloads are only available in a web browser.");
   }
-  const blob = new Blob([content], { type: mimeType });
   const objectUrl = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.download = fileName;
@@ -17,6 +20,17 @@ export const downloadTextFile = (content: string, fileName: string, mimeType: st
   link.remove();
   // Revoking straight away can cancel the download in some browsers.
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+};
+
+/** Web-only: saves base64-encoded bytes (e.g. an .xlsx workbook) as a file. */
+export const downloadBase64File = (base64: string, fileName: string, mimeType: string): void => {
+  if (typeof atob === "undefined") {
+    throw new Error("File downloads are only available in a web browser.");
+  }
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  downloadBlob(new Blob([bytes], { type: mimeType }), fileName);
 };
 
 /** A filesystem-safe file name built from free text, e.g. a crop name. */

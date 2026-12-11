@@ -48,7 +48,7 @@ const CardActions: React.FC<Props> = ({
             />
           )}
           <IconButton
-            icon="leaf-outline"
+            icon="save-outline"
             size="sm"
             onPress={onCrop}
             disabled={cropDisabled}
@@ -71,8 +71,8 @@ const CardActions: React.FC<Props> = ({
             />
           )}
           <Button
-            label="Create crop"
-            icon="leaf-outline"
+            label="Save"
+            icon="save-outline"
             size="sm"
             onPress={onCrop}
             disabled={cropDisabled}
