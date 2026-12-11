@@ -75,9 +75,9 @@ const COLUMNS: ColumnDef[] = [
   // Top Titles / Top Authors only; label is replaced with the selected timeframe
   {
     key: "checkoutsInPeriod",
-    label: "Checkouts (timeframe)",
+    label: "Monthly Checkouts (timeframe)",
     kind: "count",
-    width: 140,
+    width: 170,
   },
   {
     key: "checkoutsThreeYears",
@@ -127,15 +127,17 @@ const CHECKOUT_BASIS_OPTIONS: { value: CheckoutBasis; label: string }[] = [
   { value: "oneYear", label: "1 yr" },
 ];
 
-// Top Titles / Top Authors: lifetime vs selected timeframe
+// Top Titles / Top Authors: monthly checkouts in the selected timeframe vs legacy total charges
 const TIMEFRAME_BASIS_OPTIONS: { value: CheckoutBasis; label: string }[] = [
-  { value: "timeframe", label: "Timeframe" },
-  { value: "overall", label: "Lifetime" },
+  { value: "timeframe", label: "Monthly" },
+  { value: "overall", label: "Legacy" },
 ];
 
 const getPeriodLabel = (months?: number | "all"): string => {
-  if (months === undefined) return "Checkouts (timeframe)";
-  return months === "all" ? "Checkouts (all time)" : `Checkouts (${months} mo)`;
+  if (months === undefined) return "Monthly Checkouts (timeframe)";
+  return months === "all"
+    ? "Monthly Checkouts (all time)"
+    : `Monthly Checkouts (${months} mo)`;
 };
 
 const CHECKOUT_COUNT_COLUMN_BY_BASIS: Record<CheckoutBasis, ColumnKey> = {
@@ -296,9 +298,9 @@ const TableChart: React.FC<TableChartProps> = ({
     const threeYearStart = currentMonthIndex - 35;
     const checkoutRows = items.map((item) => {
       const count = item.count || 0;
-      // Top charts: totalCharges column is lifetime; the timeframe figure has its own column
+      // Top charts: totalCharges column is lifetime legacy charges; the timeframe figure has its own column
       const checkouts = hasTimeframeCheckouts
-        ? (item.checkoutsHistoric ?? item.totalCharges ?? 0)
+        ? (item.legacyTotalCharges ?? item.totalCharges ?? 0)
         : item.totalCharges || 0;
       const checkoutsInPeriod = hasTimeframeCheckouts
         ? (item.checkoutsInPeriod ?? item.totalCharges ?? 0)

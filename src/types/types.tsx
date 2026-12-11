@@ -574,6 +574,8 @@ export interface ChartData {
   // and the timeframe (months, or "all") the response was built for
   checkoutsInPeriod?: number;
   checkoutsHistoric?: number;
+  // Top Titles / Top Authors: lifetime legacy total charges (the "Total Checkouts" figure)
+  legacyTotalCharges?: number;
   checkoutsPeriodMonths?: number | "all";
   // Item barcodes associated with this category/location (for location filtering)
   itemBarcodes?: string[];

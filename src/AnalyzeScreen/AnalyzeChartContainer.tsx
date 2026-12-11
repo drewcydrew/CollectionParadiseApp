@@ -177,6 +177,9 @@ const normalizeChartItems = (
         item.checkoutsByMonth ?? item.checkoutsHistoricByMonth,
       checkoutsInPeriod: item.checkoutsInPeriod,
       checkoutsHistoric: item.checkoutsHistoric,
+      // The server's totalCharges is the legacy lifetime figure; it is kept here because
+      // totalCharges above is replaced by the timeframe figure for Top Titles / Top Authors
+      legacyTotalCharges: item.totalCharges,
       checkoutsPeriodMonths: periodMonths,
     };
   });
