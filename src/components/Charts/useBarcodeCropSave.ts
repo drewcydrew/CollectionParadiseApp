@@ -3,7 +3,7 @@ import { useNavigation } from "@react-navigation/native";
 import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
 import type { Crop, TabParamList } from "../../types/types";
 import { useSettings } from "../../context/EndpointSettings";
-import { useCrop } from "../../context/crop/CropContext";
+import { useCropActions } from "../../context/crop/CropContext";
 import { useGarden } from "../../context/garden/GardenContext";
 import { fetchResultsByBarcodes, MAX_RESULTS_BY_BARCODES } from "../../api/results";
 import { prepareBooksForCropSave } from "../../api/cropSavePreprocessing";
@@ -23,7 +23,7 @@ type CreateBarcodeCropRequest = {
 export const useBarcodeCropSave = () => {
   const { serverlessUrl } = useSettings();
   const { activeGardenId } = useGarden();
-  const { createAndLoadCrop } = useCrop();
+  const { createAndLoadCrop } = useCropActions();
   const navigation = useNavigation<BottomTabNavigationProp<TabParamList, "Analysis">>();
   const [phase, setPhase] = useState<BarcodeCropPhase>(null);
   const savingRef = useRef(false);

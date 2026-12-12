@@ -253,11 +253,8 @@ export const useHarvestData = (localBooks: Book[], state: HarvestState, crop?: a
 
   // Memoized filtered and sorted books - optimized for large datasets
   const filterResult = useMemo(() => {
-    const startTime = performance.now();
     // Start with non-deleted books only (tombstone deletion pattern)
     let filtered = localBooks.filter((book) => !book.deleted);
-    
-    console.log(`[useHarvestData] Filtering: ${localBooks.length} total books, ${filtered.length} non-deleted books`);
 
     // Apply text search filter
     if (state.filterText.trim()) {
@@ -485,7 +482,6 @@ export const useHarvestData = (localBooks: Book[], state: HarvestState, crop?: a
     }
 
     const finalResult = sortBooks(filtered);
-    const endTime = performance.now();
 
     return { filtered: finalResult, withoutBarcodeFilter };
   }, [
@@ -551,44 +547,41 @@ export const useHarvestData = (localBooks: Book[], state: HarvestState, crop?: a
     ];
   }, [filteredBooks]);
 
-  // Selection state calculations
-  const selectedCount = useMemo(() => {
-    return localBooks.filter((book) => !book.deleted && book.includeProcessing === true).length;
+  // Selection / status counts — one pass over the books instead of one
+  // filter per count.
+  const counts = useMemo(() => {
+    let selected = 0;
+    let active = 0;
+    let found = 0;
+    let missing = 0;
+    let selectedOther = 0;
+    let noStatus = 0;
+    for (const book of localBooks) {
+      if (book.deleted) continue;
+      active++;
+      const isSelected = book.includeProcessing === true;
+      const isFound = book.status === "Found";
+      const isMissing = book.status === "Missing";
+      if (isSelected) selected++;
+      if (isFound) found++;
+      if (isMissing) missing++;
+      if (isSelected && !isFound && !isMissing) selectedOther++;
+      if (!isFound && !isMissing && !isSelected) noStatus++;
+    }
+    return { selected, active, found, missing, selectedOther, noStatus };
   }, [localBooks]);
+
+  const selectedCount = counts.selected;
+  const allBooksSelected = counts.active > 0 && counts.selected === counts.active;
+  const foundCount = counts.found;
+  const missingCount = counts.missing;
+  const selectedOtherCount = counts.selectedOther;
+  const noStatusCount = counts.noStatus;
 
   const allVisibleSelected = useMemo(() => {
     if (filteredBooks.length === 0) return false;
     return filteredBooks.every((book) => book.includeProcessing === true);
   }, [filteredBooks]);
-
-  const allBooksSelected = useMemo(() => {
-    const activeBooks = localBooks.filter((book) => !book.deleted);
-    if (activeBooks.length === 0) return false;
-    return activeBooks.every((book) => book.includeProcessing === true);
-  }, [localBooks]);
-
-  // NEW: Count books by status (excluding deleted books)
-  const foundCount = useMemo(() => {
-    return localBooks.filter((book) => !book.deleted && book.status === "Found").length;
-  }, [localBooks]);
-
-  const missingCount = useMemo(() => {
-    return localBooks.filter((book) => !book.deleted && book.status === "Missing").length;
-  }, [localBooks]);
-
-  // NEW: Count selected books that are not Found or Missing (excluding deleted books)
-  const selectedOtherCount = useMemo(() => {
-    return localBooks.filter(
-      (book) => !book.deleted && book.includeProcessing === true && book.status !== "Found" && book.status !== "Missing"
-    ).length;
-  }, [localBooks]);
-
-  // NEW: Count books with no selection status (excluding deleted books)
-  const noStatusCount = useMemo(() => {
-    return localBooks.filter(
-      (book) => !book.deleted && book.status !== "Found" && book.status !== "Missing" && book.includeProcessing !== true
-    ).length;
-  }, [localBooks]);
 
   return {
     filteredBooks,

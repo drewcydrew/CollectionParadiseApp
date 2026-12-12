@@ -9,6 +9,7 @@ import { mapItemFields, handleApiError } from './utils';
 import { getCollectionsInGroup } from '../utils/collectionGroupings';
 import { getLibrariesInGroup } from '../utils/libraryGroupings';
 import type { HealthyItemsMetricKey } from './targetsCharts';
+import { MAX_CROP_ITEMS } from "../constants/cropLimits";
 
 export interface ResultsParams {
   mode: "weeding" | "find" | "transfer";
@@ -92,7 +93,7 @@ const mapItemFieldsWithDateFormatting = (item: any): Book => {
   return mappedItem;
 };
 
-export const MAX_RESULTS_BY_BARCODES = 5000;
+export const MAX_RESULTS_BY_BARCODES = MAX_CROP_ITEMS;
 const RESULTS_BY_BARCODES_CHUNK_SIZE = 300;
 
 const extractItemsFromSectionedResponse = (data: any): any[] => {

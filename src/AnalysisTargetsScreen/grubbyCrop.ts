@@ -5,6 +5,11 @@ import type { HealthyItemsMetricKey, TargetsChartsResponse } from "../api/target
 import type { SummaryChartType } from "./targetsSharedData";
 import { getCollectionsInGroup } from "../utils/collectionGroupings";
 import { getLibrariesInGroup } from "../utils/libraryGroupings";
+import {
+  MAX_CROP_ITEMS,
+  RESULTS_BY_TARGET_DEFAULT_ROWS,
+  RESULTS_LITE_MAX_ROWS,
+} from "../constants/cropLimits";
 
 export type GrubbyCropPair = {
   libraryCode: string;
@@ -26,8 +31,8 @@ const METRIC_LABELS: Record<HealthyItemsMetricKey, string> = {
   grubby: "Grubby",
 };
 
-const MAX_CROP_BOOKS = 5000;
-const RESULTS_LITE_LIMIT = 5000;
+const MAX_CROP_BOOKS = MAX_CROP_ITEMS;
+const RESULTS_LITE_LIMIT = RESULTS_LITE_MAX_ROWS;
 
 export const getBarCropSelection = (
   dimension: "library" | "collection",
@@ -348,7 +353,7 @@ export const collectPairBarcodes = async (
       collectionCode: pair.collectionCode,
     });
     if (result.isLimited) {
-      // results-lite caps each library/collection pair at 5,000 rows.
+      // results-lite caps each library/collection pair at RESULTS_LITE_MAX_ROWS rows.
       throw new Error(limitedResultsMessage(RESULTS_LITE_LIMIT));
     }
     for (const item of result.items) {
@@ -380,8 +385,10 @@ export const collectTargetBarcodes = async (
   action: "crop" | "export" = "crop",
 ): Promise<CollectedBarcodes> => {
   const params = getMetricCropTargetParams(metrics, libraries, collections);
-  // Only ask past the server's default 5,000-row cap when the caller allows more.
-  const result = await fetchByTarget(maxItems > MAX_CROP_BOOKS ? { ...params, limit: maxItems } : params);
+  // Only ask past the server's default row cap when the caller allows more.
+  const result = await fetchByTarget(
+    maxItems > RESULTS_BY_TARGET_DEFAULT_ROWS ? { ...params, limit: maxItems } : params,
+  );
   if (result.isLimited) {
     throw new Error(action === "crop"
       ? limitedResultsMessage(Math.min(maxItems, MAX_CROP_BOOKS))

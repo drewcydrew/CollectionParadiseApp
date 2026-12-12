@@ -214,11 +214,11 @@ export const SavedCropsProvider = ({ children }: { children: ReactNode }) => {
           dispatch(actions.changeGarden(DEFAULT_DOCUMENT, DEFAULT_DOCUMENT));
         }
 
-        // Load crops for the active garden from local SQLite storage on init
-        console.log(
-          `[SavedCrops] Loading crops from SQLite for garden: ${finalGardenId}`,
-        );
-        await loadGardenCrops(finalGardenId);
+        // Crops are NOT preloaded here any more. Loading every crop with all
+        // of its books kept the whole garden in memory for the session, but
+        // nothing on the live screens reads this legacy state: crops are
+        // loaded through CropContext / GardenContext, and the remaining legacy
+        // helpers fall back to reading the single crop they need from storage.
 
         console.log(
           `[SavedCrops] Initialization complete. Active garden: ${finalGardenId}`,
@@ -230,9 +230,6 @@ export const SavedCropsProvider = ({ children }: { children: ReactNode }) => {
         isInitializing.current = false; // Ensure flag is reset even on error
         dispatch(actions.setActiveGarden(DEFAULT_DOCUMENT));
         dispatch(actions.changeGarden(DEFAULT_DOCUMENT, DEFAULT_DOCUMENT));
-
-        // Load Demo garden crops from local storage on error fallback
-        await loadGardenCrops(DEFAULT_DOCUMENT);
       } finally {
         // Mark initialization as complete and clear changing flag
         isInitializing.current = false;
@@ -2030,9 +2027,11 @@ export const SavedCropsProvider = ({ children }: { children: ReactNode }) => {
         `[SavedCrops.updateSavedCropLocal] Crop ${id} not in context state — attempting direct SQLite fallback`,
       );
       try {
-        const allCrops =
-          await SavedCropsStorage.loadFromStorage(activeGardenId);
-        const sqliteCrop = allCrops.find((c) => c.id === id);
+        // Load just this crop rather than every crop in the garden.
+        const sqliteCrop = await SavedCropsStorage.loadCropById(
+          id,
+          activeGardenId,
+        );
         if (!sqliteCrop) {
           console.error(
             `[SavedCrops.updateSavedCropLocal] Crop ${id} not found in SQLite either — cannot update`,
@@ -2203,9 +2202,11 @@ export const SavedCropsProvider = ({ children }: { children: ReactNode }) => {
         `[SavedCrops.updateSavedCropAfterSync] Crop ${id} not in context state — attempting direct SQLite fallback`,
       );
       try {
-        const allCrops =
-          await SavedCropsStorage.loadFromStorage(activeGardenId);
-        const sqliteCrop = allCrops.find((c) => c.id === id);
+        // Load just this crop rather than every crop in the garden.
+        const sqliteCrop = await SavedCropsStorage.loadCropById(
+          id,
+          activeGardenId,
+        );
         if (sqliteCrop) {
           const mergedCrop: Crop = {
             ...sqliteCrop,

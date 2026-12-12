@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React, { memo, useCallback } from "react";
 import { StyleSheet, Text, View, TouchableOpacity } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { lightColours } from "../../styles/colours";
@@ -20,57 +20,69 @@ interface BookTableRowProps {
   isFirstRow?: boolean;
   isLastRow?: boolean;
   onBookPress?: (book: Book) => void;
-  onBookUpdate?: (updatedBook: Book, index: number) => void;
+  /**
+   * Toggle this book's selection. Called with the row's current book; the
+   * parent flips `includeProcessing` on the live book via the reducer.
+   */
+  onToggleSelected?: (book: Book) => void;
   visibleColumns?: TableColumnKey[];
 }
+
+const DEFAULT_VISIBLE_COLUMNS: TableColumnKey[] = BOOK_TABLE_COLUMNS.filter(
+  (column) => column.key !== "mark",
+).map((column) => column.key as TableColumnKey);
+
+type TableColumn = (typeof BOOK_TABLE_COLUMNS)[number];
+const COLUMN_BY_KEY = new Map<string, TableColumn>(
+  BOOK_TABLE_COLUMNS.map((column) => [column.key, column]),
+);
+
+// One StyleSheet per colour palette, shared by every row.
+const stylesCache = new WeakMap<object, ReturnType<typeof styles>>();
+const getStyles = (colours: typeof lightColours) => {
+  let cached = stylesCache.get(colours);
+  if (!cached) {
+    cached = styles(colours);
+    stylesCache.set(colours, cached);
+  }
+  return cached;
+};
+
+const TABLE_DATE_FORMAT: Intl.DateTimeFormatOptions = {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+};
+
+const formatTableDate = (value?: string) => {
+  if (!value) return "—";
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "—";
+
+  return parsed.toLocaleDateString(undefined, TABLE_DATE_FORMAT);
+};
 
 /** Dense single-line row for the list-mode table view. */
 const BookTableRow: React.FC<BookTableRowProps> = ({
   book,
   previousLocations,
-  index,
   isFirstRow = false,
   isLastRow = false,
   onBookPress,
-  onBookUpdate,
-  visibleColumns = BOOK_TABLE_COLUMNS.filter(
-    (column) => column.key !== "mark",
-  ).map((column) => column.key as TableColumnKey),
+  onToggleSelected,
+  visibleColumns = DEFAULT_VISIBLE_COLUMNS,
 }) => {
   const { colours } = useTheme();
-  const themedStyles = styles(colours);
+  const themedStyles = getStyles(colours);
 
   const handleRowPress = useCallback(() => {
     onBookPress?.(book);
   }, [book, onBookPress]);
 
   const handleCheckboxChange = useCallback(() => {
-    if (onBookUpdate) {
-      onBookUpdate(
-        {
-          ...book,
-          includeProcessing: !book.includeProcessing,
-          lastEdited: new Date().toISOString(),
-          isDirty: true,
-          _uniqueId: book._uniqueId,
-        },
-        index,
-      );
-    }
-  }, [book, index, onBookUpdate]);
-
-  const formatTableDate = (value?: string) => {
-    if (!value) return "—";
-
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) return "—";
-
-    return parsed.toLocaleDateString(undefined, {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  };
+    onToggleSelected?.(book);
+  }, [book, onToggleSelected]);
 
   const library = book.humeLibraryData?.item_library_code || "";
   const collection = book.humeLibraryData?.item_collection || "";
@@ -121,12 +133,8 @@ const BookTableRow: React.FC<BookTableRowProps> = ({
     notes: book.notes ?? "",
   };
   const orderedVisibleColumns = visibleColumns
-    .map((columnKey) =>
-      BOOK_TABLE_COLUMNS.find((column) => column.key === columnKey),
-    )
-    .filter((column): column is (typeof BOOK_TABLE_COLUMNS)[number] =>
-      Boolean(column),
-    );
+    .map((columnKey) => COLUMN_BY_KEY.get(columnKey))
+    .filter((column): column is TableColumn => Boolean(column));
 
   return (
     <>
@@ -234,4 +242,26 @@ const styles = (colours: typeof lightColours) =>
     },
   });
 
-export default BookTableRow;
+const sameStringList = (a?: string[], b?: string[]) => {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((value, i) => value === b[i]);
+};
+
+/**
+ * Re-render only when this row's own inputs change. The reducer keeps
+ * unchanged book objects identical, so a book edit re-renders just its row.
+ */
+export default memo(
+  BookTableRow,
+  (prev, next) =>
+    prev.book === next.book &&
+    prev.index === next.index &&
+    prev.isFirstRow === next.isFirstRow &&
+    prev.isLastRow === next.isLastRow &&
+    prev.onBookPress === next.onBookPress &&
+    prev.onToggleSelected === next.onToggleSelected &&
+    prev.visibleColumns === next.visibleColumns &&
+    // Rebuilt for every book whenever any book changes; compare contents.
+    sameStringList(prev.previousLocations, next.previousLocations),
+);

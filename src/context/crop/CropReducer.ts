@@ -85,7 +85,15 @@ export type CropAction =
   | { type: "MARK_DELETED"; payload: { uniqueIds: string[] } }
   | { type: "SET_HAS_CHANGES"; payload: boolean }
   | { type: "SET_SAVING"; payload: boolean }
-  | { type: "SET_SAVED"; payload: Date }
+  | {
+      type: "SET_SAVED";
+      /**
+       * `version` is the changeVersion captured when the save started. When
+       * edits happened during the save, hasChanges stays true so autosave
+       * runs again. Omit it to clear hasChanges unconditionally.
+       */
+      payload: { at: Date; version?: number };
+    }
   | { type: "SET_LOAD_ERROR"; payload: string | null }
   | { type: "CLEAR_DIRTY_FLAGS" }
   | { type: "CLEAR_DIRTY_FLAGS_FOR_IDS"; payload: string[] }
@@ -99,8 +107,16 @@ export type CropAction =
     }
   | {
       type: "BULK_UPDATE_BOOKS";
-      payload: { updates: { uniqueId: string; patch: Partial<Book> }[] };
+      payload: { updates: BookPatch[] };
     };
+
+/** One entry of a BULK_UPDATE_BOOKS batch. */
+export interface BookPatch {
+  uniqueId: string;
+  patch: Partial<Book>;
+  /** Session-only fields (loading flags…): don't mark dirty or arm autosave. */
+  skipDirty?: boolean;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers
@@ -129,6 +145,19 @@ function touchCropMeta(
   };
 }
 
+/**
+ * Apply a persisted edit: sets hasChanges and bumps changeVersion so the
+ * autosave debounce restarts.
+ */
+function markEdited(state: CropState, next: Partial<CropState>): CropState {
+  return {
+    ...state,
+    ...next,
+    hasChanges: true,
+    changeVersion: state.changeVersion + 1,
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Reducer
 // ─────────────────────────────────────────────────────────────────────────────
@@ -137,30 +166,30 @@ export function cropReducer(state: CropState, action: CropAction): CropState {
     case CROP_ACTIONS.LOAD_CROP:
       return {
         ...initialCropState, // reset transient flags on fresh load
+        // Keep the counter monotonic so an in-flight save from the previous
+        // crop can never match a version of the new one.
+        changeVersion: state.changeVersion,
         crop: action.payload.crop,
         localBooks: ensureUniqueIds(action.payload.books),
       };
 
     case CROP_ACTIONS.UNLOAD_CROP:
-      return initialCropState;
+      return { ...initialCropState, changeVersion: state.changeVersion };
 
     case CROP_ACTIONS.UPDATE_CROP_META:
       if (!state.crop) return state;
-      return {
-        ...state,
+      return markEdited(state, {
         crop: {
           ...state.crop,
           ...action.payload,
           isDirty: true,
           lastEdited: new Date().toISOString(),
         },
-        hasChanges: true,
-      };
+      });
 
     case CROP_ACTIONS.UPDATE_CROP_IMAGE:
       if (!state.crop) return state;
-      return {
-        ...state,
+      return markEdited(state, {
         crop: {
           ...state.crop,
           localImageUri:
@@ -171,16 +200,13 @@ export function cropReducer(state: CropState, action: CropAction): CropState {
           isDirty: true,
           lastEdited: new Date().toISOString(),
         },
-        hasChanges: true,
-      };
+      });
 
     case CROP_ACTIONS.SET_LOCAL_BOOKS:
-      return {
-        ...state,
+      return markEdited(state, {
         crop: touchCropMeta(state.crop, new Date().toISOString()),
         localBooks: ensureUniqueIds(action.payload),
-        hasChanges: true,
-      };
+      });
 
     case CROP_ACTIONS.ADD_BOOKS: {
       const now = new Date().toISOString();
@@ -190,12 +216,10 @@ export function cropReducer(state: CropState, action: CropAction): CropState {
         isSynced: false,
         lastEdited: now,
       }));
-      return {
-        ...state,
+      return markEdited(state, {
         crop: touchCropMeta(state.crop, now),
         localBooks: [...state.localBooks, ...stamped],
-        hasChanges: true,
-      };
+      });
     }
 
     case CROP_ACTIONS.UPDATE_BOOK: {
@@ -210,12 +234,10 @@ export function cropReducer(state: CropState, action: CropAction): CropState {
         isSynced: false,
         lastEdited: new Date().toISOString(),
       };
-      return {
-        ...state,
+      return markEdited(state, {
         crop: touchCropMeta(state.crop, books[action.payload.index].lastEdited || new Date().toISOString()),
         localBooks: books,
-        hasChanges: true,
-      };
+      });
     }
 
     case CROP_ACTIONS.REMOVE_BOOK: {
@@ -234,29 +256,27 @@ export function cropReducer(state: CropState, action: CropAction): CropState {
         isSynced: false,
         lastEdited: now,
       };
-      return {
-        ...state,
+      return markEdited(state, {
         crop: touchCropMeta(state.crop, now),
         localBooks: books,
-        hasChanges: true,
-      };
+      });
     }
 
     case CROP_ACTIONS.UPDATE_BOOK_BY_UNIQUE_ID: {
       const { uniqueId, updates, skipDirty } = action.payload;
       const now = new Date().toISOString();
-      const books = state.localBooks.map((b) => {
-        if (b._uniqueId !== uniqueId) return b;
-        return skipDirty
-          ? { ...b, ...updates }
-          : { ...b, ...updates, isDirty: true, isSynced: false, lastEdited: now };
-      });
-      return {
-        ...state,
-        crop: !skipDirty ? touchCropMeta(state.crop, now) : state.crop,
+      const index = state.localBooks.findIndex((b) => b._uniqueId === uniqueId);
+      if (index < 0) return state;
+      const books = state.localBooks.slice();
+      const b = books[index];
+      books[index] = skipDirty
+        ? { ...b, ...updates }
+        : { ...b, ...updates, isDirty: true, isSynced: false, lastEdited: now };
+      if (skipDirty) return { ...state, localBooks: books };
+      return markEdited(state, {
+        crop: touchCropMeta(state.crop, now),
         localBooks: books,
-        hasChanges: !skipDirty || state.hasChanges,
-      };
+      });
     }
 
     case CROP_ACTIONS.SET_SELECTION: {
@@ -274,12 +294,10 @@ export function cropReducer(state: CropState, action: CropAction): CropState {
           lastEdited: now,
         };
       });
-      return {
-        ...state,
+      return markEdited(state, {
         crop: touchCropMeta(state.crop, now),
         localBooks: books,
-        hasChanges: true,
-      };
+      });
     }
 
     case CROP_ACTIONS.MARK_DELETED: {
@@ -289,16 +307,16 @@ export function cropReducer(state: CropState, action: CropAction): CropState {
         if (!idSet.has(b._uniqueId ?? "") || b.deleted) return b;
         return { ...b, deleted: true, isDirty: true, isSynced: false, lastEdited: now };
       });
-      return {
-        ...state,
+      return markEdited(state, {
         crop: touchCropMeta(state.crop, now),
         localBooks: books,
-        hasChanges: true,
-      };
+      });
     }
 
     case CROP_ACTIONS.SET_HAS_CHANGES:
-      return { ...state, hasChanges: action.payload };
+      return action.payload
+        ? markEdited(state, {})
+        : { ...state, hasChanges: false };
 
     case CROP_ACTIONS.SET_SAVING:
       return { ...state, isSaving: action.payload };
@@ -307,8 +325,11 @@ export function cropReducer(state: CropState, action: CropAction): CropState {
       return {
         ...state,
         isSaving: false,
-        lastSaved: action.payload,
-        hasChanges: false,
+        lastSaved: action.payload.at,
+        hasChanges:
+          action.payload.version === undefined
+            ? false
+            : state.changeVersion !== action.payload.version,
       };
 
     case CROP_ACTIONS.SET_LOAD_ERROR:
@@ -341,22 +362,45 @@ export function cropReducer(state: CropState, action: CropAction): CropState {
     }
 
     case CROP_ACTIONS.BULK_UPDATE_BOOKS: {
-      const patchMap = new Map(
-        action.payload.updates.map(({ uniqueId, patch }) => [uniqueId, patch]),
-      );
+      const patchMap = new Map<string, BookPatch>();
+      for (const entry of action.payload.updates) {
+        const existing = patchMap.get(entry.uniqueId);
+        patchMap.set(
+          entry.uniqueId,
+          existing
+            ? {
+                uniqueId: entry.uniqueId,
+                patch: { ...existing.patch, ...entry.patch },
+                // A persisted patch anywhere in the merge makes the book dirty.
+                skipDirty: !!existing.skipDirty && !!entry.skipDirty,
+              }
+            : entry,
+        );
+      }
       if (patchMap.size === 0) return state;
       const now = new Date().toISOString();
+      let anyPersisted = false;
+      let anyMatched = false;
       const books = state.localBooks.map((b) => {
-        const patch = b._uniqueId ? patchMap.get(b._uniqueId) : undefined;
-        if (!patch) return b;
-        return { ...b, ...patch, isDirty: true, isSynced: false, lastEdited: now };
+        const entry = b._uniqueId ? patchMap.get(b._uniqueId) : undefined;
+        if (!entry) return b;
+        anyMatched = true;
+        if (entry.skipDirty) return { ...b, ...entry.patch };
+        anyPersisted = true;
+        return {
+          ...b,
+          ...entry.patch,
+          isDirty: true,
+          isSynced: false,
+          lastEdited: now,
+        };
       });
-      return {
-        ...state,
+      if (!anyMatched) return state;
+      if (!anyPersisted) return { ...state, localBooks: books };
+      return markEdited(state, {
         crop: touchCropMeta(state.crop, now),
         localBooks: books,
-        hasChanges: true,
-      };
+      });
     }
 
     case CROP_ACTIONS.MARK_SYNCED: {
@@ -369,7 +413,13 @@ export function cropReducer(state: CropState, action: CropAction): CropState {
           isDirty: false,
           ...action.payload.meta,
         },
-        localBooks: sourceBooks.map((b) => ({ ...b, isDirty: false, isSynced: true })),
+        // Only copy books whose flags actually change, so unchanged book
+        // objects keep their identity (memoized rows skip re-rendering).
+        localBooks: sourceBooks.map((b) =>
+          b.isDirty === false && b.isSynced === true
+            ? b
+            : { ...b, isDirty: false, isSynced: true },
+        ),
         hasChanges: false,
       };
     }
@@ -445,7 +495,10 @@ export const cropActions = {
     type: "SET_SAVING",
     payload: value,
   }),
-  setSaved: (at: Date): CropAction => ({ type: "SET_SAVED", payload: at }),
+  setSaved: (at: Date, version?: number): CropAction => ({
+    type: "SET_SAVED",
+    payload: { at, version },
+  }),
   setLoadError: (error: string | null): CropAction => ({
     type: "SET_LOAD_ERROR",
     payload: error,
@@ -462,9 +515,7 @@ export const cropActions = {
     type: "MARK_SYNCED",
     payload: { meta, books },
   }),
-  bulkUpdateBooks: (
-    updates: { uniqueId: string; patch: Partial<Book> }[],
-  ): CropAction => ({
+  bulkUpdateBooks: (updates: BookPatch[]): CropAction => ({
     type: "BULK_UPDATE_BOOKS",
     payload: { updates },
   }),

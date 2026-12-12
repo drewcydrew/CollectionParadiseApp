@@ -77,6 +77,7 @@ import { useUser } from "../context/UserContext";
 import CropNotifyModal from "../GardenScreen/CropNotifyModal";
 import { NotifyRecipientUser } from "../types/types";
 import { useCropRefresh } from "../hooks/useCropRefresh";
+import { useStableCallback } from "../hooks/useStableCallback";
 
 type HarvestDevScreenRouteProp = RouteProp<RootStackParamList, "HarvestDev">;
 type HarvestTabRouteProp = RouteProp<TabParamList, "Harvest">;
@@ -150,7 +151,7 @@ const HarvestScreenDev: React.FC = () => {
   const { firebaseConfig, autosaveEnabled, serverlessUrl } = useSettings(); // Get autosave setting and serverlessUrl
   const { width: windowWidth } = useWindowDimensions(); // Get window dimensions for responsive layout
   const isLandscape = windowWidth > 768; // Consider landscape if width > 768px
-  const themedStyles = styles(colours);
+  const themedStyles = useMemo(() => styles(colours), [colours]);
 
   const { showTooltip: showHarvestTooltip, markSeen: markHarvestSeen } =
     useOnboarding("harvest");
@@ -309,7 +310,7 @@ const HarvestScreenDev: React.FC = () => {
         error,
       );
     });
-  }, [cropId, cropCtx]);
+  }, [cropId, cropCtx.crop, cropCtx.unloadCrop]);
 
   // Load crop into CropContext when screen mounts (or when crop id / garden changes).
   // On unmount, flush any pending save and clear context state.
@@ -323,25 +324,14 @@ const HarvestScreenDev: React.FC = () => {
       if (!targetGardenId) return;
 
       try {
-        let localCrop = await SavedCropsStorage.loadCropById(
-          cropId,
-          targetGardenId,
-        );
-        if (!localCrop) {
-          const localCrops =
-            await SavedCropsStorage.loadFromStorage(targetGardenId);
-          localCrop =
-            localCrops.find((existingCrop) => existingCrop.id === cropId) ??
-            null;
-        }
-
-        if (!localCrop) {
+        // loadCrop reads the crop once (or skips the read when it is already
+        // loaded) and reports whether it exists; previously the whole crop was
+        // read here just to check it existed, then read again by loadCrop.
+        const found = await cropCtx.loadCrop(cropId, targetGardenId);
+        if (!found) {
           await cropCtx.unloadCrop();
           return;
         }
-
-        if (!isMounted) return;
-        await cropCtx.loadCrop(cropId, targetGardenId);
       } catch (error: any) {
         if (!isMounted) return;
         console.warn("[HarvestScreen] Failed to load crop:", error?.message);
@@ -374,7 +364,7 @@ const HarvestScreenDev: React.FC = () => {
   const flatListRef = useRef<FlatList<Book>>(null);
   const chartsScrollViewRef = useRef<ScrollView>(null);
   const scorecardScrollViewRef = useRef<ScrollView>(null);
-  // Ref for the web gallery ScrollView (BookGalleryWebGrid) — flatListRef is null in that branch.
+  // Ref for the web gallery list (BookGalleryWebGrid) — flatListRef is null in that branch.
   const webGalleryScrollViewRef = useRef<any>(null);
 
   // Show the "scroll to top" button once the user passes 300px.
@@ -553,7 +543,10 @@ const HarvestScreenDev: React.FC = () => {
     flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
     chartsScrollViewRef.current?.scrollTo({ y: 0, animated: true });
     scorecardScrollViewRef.current?.scrollTo({ y: 0, animated: true });
-    webGalleryScrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    webGalleryScrollViewRef.current?.scrollToOffset?.({
+      offset: 0,
+      animated: true,
+    });
   }, []);
 
   // Master gate for all gallery badges; per-badge visibility lives in HarvestSettingsModal.
@@ -580,14 +573,14 @@ const HarvestScreenDev: React.FC = () => {
         returnTimestamp: undefined,
       } as any);
     }
-  }, [returnedBooks, returnTimestamp, cropCtx, navigation]);
+  }, [returnedBooks, returnTimestamp, cropCtx.addBooks, navigation]);
 
   // Handler for crop name changes — dispatch directly to CropContext (autosave handles persistence)
   const handleCropNameChange = useCallback(
     (newName: string) => {
       cropCtx.updateCropMeta({ name: newName });
     },
-    [cropCtx],
+    [cropCtx.updateCropMeta],
   );
 
   // Handler for crop type changes
@@ -595,7 +588,7 @@ const HarvestScreenDev: React.FC = () => {
     (newType: string) => {
       cropCtx.updateCropMeta({ type: newType });
     },
-    [cropCtx],
+    [cropCtx.updateCropMeta],
   );
 
   // Handler for crop notes changes
@@ -603,7 +596,7 @@ const HarvestScreenDev: React.FC = () => {
     (newNotes: string) => {
       cropCtx.updateCropMeta({ notes: newNotes });
     },
-    [cropCtx],
+    [cropCtx.updateCropMeta],
   );
 
   // Re-run the crop's cultivation criteria and update its books in place.
@@ -1849,6 +1842,22 @@ const HarvestScreenDev: React.FC = () => {
     [data.selectedCount, crop, cropCtx, activeGardenId, navigation],
   );
 
+  // Stable-identity wrappers for per-item callbacks. `actions` is rebuilt on
+  // every render, so passing its handlers straight to memoized rows would make
+  // every visible row re-render on any change.
+  const onItemBookUpdate = useStableCallback(actions.handleBookUpdate);
+  const onItemCheckboxChange = useStableCallback(actions.handleCheckboxChange);
+  const onItemSelectionToggle = useStableCallback((book: Book) => {
+    if (book._uniqueId) {
+      cropCtx.setSelectionForBooks([book._uniqueId], !book.includeProcessing);
+    }
+  });
+
+  const dirtyBooksCount = useMemo(
+    () => cropCtx.localBooks.filter((book) => book.isDirty === true).length,
+    [cropCtx.localBooks],
+  );
+
   // Render item function for the list/gallery FlatList.
   const renderItem = useCallback(
     ({ item, index }: { item: Book; index: number }) => {
@@ -1861,7 +1870,7 @@ const HarvestScreenDev: React.FC = () => {
             isFirstRow={index === 0}
             isLastRow={index === data.filteredBooks.length - 1}
             onBookPress={handleOpenBookEditor}
-            onBookUpdate={actions.handleBookUpdate}
+            onToggleSelected={onItemSelectionToggle}
             visibleColumns={state.visibleTableColumns}
             previousLocations={
               item._uniqueId
@@ -1880,9 +1889,9 @@ const HarvestScreenDev: React.FC = () => {
             index={index}
             columnCount={data.columnsPerRow}
             isChecked={item.includeProcessing ?? false}
-            onCheckboxChange={actions.handleCheckboxChange}
+            onCheckboxChange={onItemCheckboxChange}
             onBookPress={handleOpenBookEditor}
-            onBookUpdate={actions.handleBookUpdate}
+            onBookUpdate={onItemBookUpdate}
             showBadges={state.showBadges}
             badgeSettings={badgeSettings}
           />
@@ -1896,14 +1905,31 @@ const HarvestScreenDev: React.FC = () => {
       state.showBadges,
       badgeSettings,
       state.visibleTableColumns,
-      state.libraryAvailabilityByBookId,
       data.previousLocationsByBook,
       data.columnsPerRow,
       data.filteredBooks.length,
-      actions,
-      crop,
       handleOpenBookEditor,
+      onItemBookUpdate,
+      onItemCheckboxChange,
+      onItemSelectionToggle,
     ],
+  );
+
+  const keyExtractor = useCallback(
+    (item: Book, index: number) => item._uniqueId || `item-${index}`,
+    [],
+  );
+  const galleryColumnWrapperStyle = useMemo(
+    () => ({ paddingHorizontal: 16, gap: 8 }),
+    [],
+  );
+  const hasFilteredBooks = data.filteredBooks.length > 0;
+  const listContentContainerStyle = useMemo(
+    () => [
+      themedStyles.listContent,
+      !hasFilteredBooks && themedStyles.emptyListContent,
+    ],
+    [themedStyles, hasFilteredBooks],
   );
 
   // getItemLayout optimization for list mode — rows are a fixed height there.
@@ -1957,9 +1983,7 @@ const HarvestScreenDev: React.FC = () => {
                 }
               : undefined
           }
-          dirtyBooksCount={
-            cropCtx.localBooks.filter((book) => book.isDirty === true).length
-          }
+          dirtyBooksCount={dirtyBooksCount}
           onRefresh={cropCtx.crop?.cultivation ? handleRefreshCrop : undefined}
           isRefreshing={cropId ? isCropRefreshing(cropId) : false}
         />
@@ -2065,6 +2089,7 @@ const HarvestScreenDev: React.FC = () => {
     handleToggleBadges,
     handleRefreshCrop,
     isCropRefreshing,
+    dirtyBooksCount,
   ]);
 
   // Stable reference — never changes, so FlatList never remounts the header.
@@ -2350,10 +2375,10 @@ const HarvestScreenDev: React.FC = () => {
         /* Web gallery: CSS Grid via BookGalleryWebGrid, auto-fills columns */
         <BookGalleryWebGrid
           books={data.filteredBooks}
-          header={renderFixedHeader()}
+          renderHeader={renderFixedHeader}
           onBookPress={handleOpenBookEditor}
-          onBookUpdate={actions.handleBookUpdate}
-          onCheckboxChange={actions.handleCheckboxChange}
+          onBookUpdate={onItemBookUpdate}
+          onCheckboxChange={onItemCheckboxChange}
           showBadges={state.showBadges}
           badgeSettings={badgeSettings}
           onScroll={onScrollListener}
@@ -2366,8 +2391,11 @@ const HarvestScreenDev: React.FC = () => {
           style={themedStyles.listStyle}
           data={data.filteredBooks}
           renderItem={renderItem}
-          keyExtractor={(item, index) => item._uniqueId || `item-${index}`}
-          ListHeaderComponent={renderFixedHeader}
+          keyExtractor={keyExtractor}
+          // Passed as an element (not a component function) so the header
+          // re-renders whenever this screen does, even when the list's own
+          // props are unchanged; the element type is stable, so no remount.
+          ListHeaderComponent={renderFixedHeader()}
           onScroll={onScrollListener}
           scrollEventThrottle={32}
           showsVerticalScrollIndicator={false}
@@ -2376,7 +2404,7 @@ const HarvestScreenDev: React.FC = () => {
           numColumns={state.viewMode === "gallery" ? data.columnsPerRow : 1}
           columnWrapperStyle={
             state.viewMode === "gallery"
-              ? { paddingHorizontal: 16, gap: 8 }
+              ? galleryColumnWrapperStyle
               : undefined
           }
           key={
@@ -2439,10 +2467,7 @@ const HarvestScreenDev: React.FC = () => {
               </View>
             </View>
           }
-          contentContainerStyle={[
-            themedStyles.listContent,
-            data.filteredBooks.length === 0 && themedStyles.emptyListContent,
-          ]}
+          contentContainerStyle={listContentContainerStyle}
         />
       ) : state.viewMode === "scorecard" ? (
         <ScrollView

@@ -113,7 +113,7 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
       };
     }, [screenWidth, screenHeight, columnCount]);
 
-    const themedStyles = styles(colours, layoutData.adjustedWidth);
+    const themedStyles = getStyles(colours, layoutData.adjustedWidth);
 
     // Memoize expensive calculations and data extraction
     const bookDisplayData = useMemo(() => {
@@ -468,43 +468,41 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
       </View>
     );
   },
-  (prevProps, nextProps) => {
-    return (
-      prevProps.book._uniqueId === nextProps.book._uniqueId &&
-      prevProps.isChecked === nextProps.isChecked &&
-      prevProps.columnCount === nextProps.columnCount &&
-      prevProps.showBadges === nextProps.showBadges &&
-      prevProps.badgeSettings === nextProps.badgeSettings &&
-      prevProps.book.includeProcessing === nextProps.book.includeProcessing &&
-      prevProps.book.status === nextProps.book.status && // Ensure status changes trigger re-render
-      prevProps.book.CoverURL === nextProps.book.CoverURL &&
-      prevProps.book.dataSource === nextProps.book.dataSource &&
-      prevProps.book.openLibraryData?.Item_isbn ===
-        nextProps.book.openLibraryData?.Item_isbn &&
-      prevProps.book.humeLibraryData?.item_barcode ===
-        nextProps.book.humeLibraryData?.item_barcode &&
-      prevProps.book.humeLibraryData?.item_status ===
-        nextProps.book.humeLibraryData?.item_status &&
-      prevProps.book.healthReasons?.join(",") === nextProps.book.healthReasons?.join(",") &&
-      getRecentCheckoutCount(prevProps.book) === getRecentCheckoutCount(nextProps.book) &&
-      prevProps.book.titlePresence?.availability ===
-        nextProps.book.titlePresence?.availability &&
-      prevProps.book.isLoadingIsbn === nextProps.book.isLoadingIsbn &&
-      prevProps.book.isLoadingCover === nextProps.book.isLoadingCover &&
-      prevProps.book.isLoadingMetadata === nextProps.book.isLoadingMetadata &&
-      // NEW: Include attempt flags in comparison
-      prevProps.book.isbnLookupAttempted ===
-        nextProps.book.isbnLookupAttempted &&
-      prevProps.book.coverLookupAttempted ===
-        nextProps.book.coverLookupAttempted &&
-      prevProps.book.metadataLookupAttempted ===
-        nextProps.book.metadataLookupAttempted
-    );
-  },
+  // Re-render only when this item's own inputs change. The crop reducer
+  // keeps unchanged book objects identical, so comparing `book` by identity
+  // catches every edit (title, notes, metadata…) while skipping the rest.
+  (prevProps, nextProps) =>
+    prevProps.book === nextProps.book &&
+    prevProps.index === nextProps.index &&
+    prevProps.isChecked === nextProps.isChecked &&
+    prevProps.columnCount === nextProps.columnCount &&
+    prevProps.showBadges === nextProps.showBadges &&
+    prevProps.badgeSettings === nextProps.badgeSettings &&
+    prevProps.onCheckboxChange === nextProps.onCheckboxChange &&
+    prevProps.onBookPress === nextProps.onBookPress &&
+    prevProps.onBookUpdate === nextProps.onBookUpdate,
 );
 
 // Add display name for debugging
 BookGalleryItem.displayName = "BookGalleryItem";
+
+// StyleSheets cached per colour palette and item width, shared by every item
+// of the same size instead of being rebuilt on each render.
+const stylesCache = new WeakMap<object, Map<number, ReturnType<typeof styles>>>();
+const getStyles = (colours: typeof lightColours, itemWidth?: number) => {
+  let byWidth = stylesCache.get(colours);
+  if (!byWidth) {
+    byWidth = new Map();
+    stylesCache.set(colours, byWidth);
+  }
+  const key = itemWidth ?? -1;
+  let cached = byWidth.get(key);
+  if (!cached) {
+    cached = styles(colours, itemWidth);
+    byWidth.set(key, cached);
+  }
+  return cached;
+};
 
 const styles = (colours: typeof lightColours, itemWidth?: number) =>
   StyleSheet.create({

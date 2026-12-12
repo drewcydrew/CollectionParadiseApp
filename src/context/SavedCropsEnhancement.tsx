@@ -8,6 +8,10 @@ import {
   lookupBookDetailsFromOpenLibrary,
   lookupCoverFromSyndetics,
 } from "../api/isbnLookup";
+import {
+  BATCH_LOOKUP_CONCURRENCY,
+  runWithConcurrency,
+} from "../utils/concurrency";
 
 export class SavedCropsEnhancement {
   static enrichBookWithDetails(
@@ -90,7 +94,11 @@ export class SavedCropsEnhancement {
     let googleBooksRateLimitedCount = 0;
     let processedCount = 0;
 
-    const enhancementPromises = crop.books.map(
+    // Bounded concurrency: previously one lookup per book was started at once
+    // (thousands of simultaneous requests for a large crop).
+    const enhancementPromises = runWithConcurrency(
+      crop.books,
+      BATCH_LOOKUP_CONCURRENCY,
       async (book: Book, index: number) => {
         try {
           processedCount++;
@@ -379,7 +387,7 @@ export class SavedCropsEnhancement {
       },
     );
 
-    const results = await Promise.allSettled(enhancementPromises);
+    const results = await enhancementPromises;
     const booksToUpdate: { index: number; book: Book }[] = [];
 
     results.forEach((result: PromiseSettledResult<any>, index: number) => {

@@ -62,10 +62,25 @@ export const prepareBooksForCropSave = async (
     ),
   ).filter((barcode) => barcode.length > 0);
 
+  // Books hydrated from /results-by-barcodes?detailed=true already carry
+  // checkoutHistory from that same endpoint, so only fetch it for the books
+  // that lack it (previously every barcode was requested a second time).
+  // An explicit `options.barcodes` list is respected as given.
+  const barcodesToFetch = options.barcodes
+    ? barcodes
+    : Array.from(
+        new Set(
+          books
+            .filter((book) => !Array.isArray(book.checkoutHistory))
+            .map(getBookBarcode)
+            .filter((b): b is string => Boolean(b)),
+        ),
+      );
+
   const checkoutHistoryMap = options.checkoutHistoryMap
     ? normalizeHistoryMap(options.checkoutHistoryMap)
-    : options.includeCheckoutHistory && barcodes.length > 0
-      ? await fetchCheckoutHistoryForBarcodes(serverlessUrl, barcodes)
+    : options.includeCheckoutHistory && barcodesToFetch.length > 0
+      ? await fetchCheckoutHistoryForBarcodes(serverlessUrl, barcodesToFetch)
       : null;
 
   return books.map((book) => {

@@ -13,8 +13,9 @@ import {
 import { prepareBooksForCropSave } from "./cropSavePreprocessing";
 import { isHiddenByStatus, passesCopyFilter } from "../CultivateScreen/cultivateUtils";
 import { fetchMetricCropBooksByTarget } from "../AnalysisTargetsScreen/grubbyCrop";
+import { MAX_CROP_ITEMS } from "../constants/cropLimits";
 
-export const MAX_BOOKS_PER_CROP = 5000;
+export const MAX_BOOKS_PER_CROP = MAX_CROP_ITEMS;
 
 const normalizeBarcode = (barcode: string | null | undefined): string | null => {
   const trimmed = barcode?.trim();

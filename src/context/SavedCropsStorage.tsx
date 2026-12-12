@@ -1,9 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import { Crop, Garden, Book, SavedCultivation } from "../types/types";
-import {
-  normaliseHealthReasons,
-} from "../types/healthReason";
+import { normaliseHealthReasons } from "../types/healthReason";
 import { CropIndexEntry } from "./garden/GardenTypes";
 import {
   ACQUISITIONS_CROP_TYPE,
@@ -97,6 +95,13 @@ export class SavedCropsSQLiteStorage {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       const { openDB: idbOpen } = require("idb") as { openDB: Function };
       this._webDbPromise = idbOpen("library-lookup-db", 3, {
+        // Another tab wants a newer schema: close so its upgrade can proceed;
+        // the next storage call here reopens the database.
+        blocking() {
+          SavedCropsSQLiteStorage.webDb?.close?.();
+          SavedCropsSQLiteStorage.webDb = null;
+          SavedCropsSQLiteStorage._webDbPromise = null;
+        },
         upgrade(db: any, oldVersion: number) {
           if (oldVersion < 1) {
             if (!db.objectStoreNames.contains("crops")) {
@@ -135,41 +140,57 @@ export class SavedCropsSQLiteStorage {
             }
           }
         },
-      }).then(
-        async (db: any) => {
-          // One-time cleanup of old AsyncStorage (localStorage) data
-          try {
-            const migrated = await AsyncStorage.getItem(
-              "library-lookup-idb-migrated",
-            );
-            if (!migrated) {
-              const keys = await AsyncStorage.getAllKeys();
-              const toRemove = keys.filter(
-                (k) =>
-                  k.startsWith(STORAGE_KEY_PREFIX) ||
-                  k === DOCUMENT_ID_STORAGE_KEY ||
-                  k === GARDENS_STORAGE_KEY,
+      })
+        .catch((err: any) => {
+          // The stored database is newer than this build (e.g. a newer build
+          // bumped the schema): open it at its current version, no upgrade.
+          if (err?.name !== "VersionError") throw err;
+          return idbOpen("library-lookup-db", undefined, {
+            blocking() {
+              SavedCropsSQLiteStorage.webDb?.close?.();
+              SavedCropsSQLiteStorage.webDb = null;
+              SavedCropsSQLiteStorage._webDbPromise = null;
+            },
+          });
+        })
+        .then(
+          async (db: any) => {
+            // One-time cleanup of old AsyncStorage (localStorage) data
+            try {
+              const migrated = await AsyncStorage.getItem(
+                "library-lookup-idb-migrated",
               );
-              if (toRemove.length > 0) {
-                await AsyncStorage.multiRemove(toRemove);
+              if (!migrated) {
+                const keys = await AsyncStorage.getAllKeys();
+                const toRemove = keys.filter(
+                  (k) =>
+                    k.startsWith(STORAGE_KEY_PREFIX) ||
+                    k === DOCUMENT_ID_STORAGE_KEY ||
+                    k === GARDENS_STORAGE_KEY,
+                );
+                if (toRemove.length > 0) {
+                  await AsyncStorage.multiRemove(toRemove);
+                }
+                await AsyncStorage.setItem(
+                  "library-lookup-idb-migrated",
+                  "true",
+                );
+                console.log(
+                  `[SavedCropsStorage.getWebDB] Cleared ${toRemove.length} legacy AsyncStorage keys`,
+                );
               }
-              await AsyncStorage.setItem("library-lookup-idb-migrated", "true");
-              console.log(
-                `[SavedCropsStorage.getWebDB] Cleared ${toRemove.length} legacy AsyncStorage keys`,
-              );
+            } catch (_) {
+              // Non-fatal — legacy data remains but won't interfere
             }
-          } catch (_) {
-            // Non-fatal — legacy data remains but won't interfere
-          }
-          SavedCropsSQLiteStorage.webDb = db;
-          return db;
-        },
-        (err: any) => {
-          // Allow retry on next call if IDB fails to open (e.g. storage quota exceeded).
-          SavedCropsSQLiteStorage._webDbPromise = null;
-          throw err;
-        },
-      );
+            SavedCropsSQLiteStorage.webDb = db;
+            return db;
+          },
+          (err: any) => {
+            // Allow retry on next call if IDB fails to open (e.g. storage quota exceeded).
+            SavedCropsSQLiteStorage._webDbPromise = null;
+            throw err;
+          },
+        );
     }
     return this._webDbPromise;
   }
@@ -178,9 +199,19 @@ export class SavedCropsSQLiteStorage {
    * Serialise a Crop into a flat IndexedDB record for the 'crops' store.
    * searchParams is stored as a plain object (no JSON.stringify needed).
    */
-  private static serializeCropForIDB(crop: Crop, gardenId: string): any {
+  /**
+   * activeBookCount caches the number of non-deleted books so the crop index
+   * needn't read every book row. Pass a number only when the crop's full book
+   * list is known; null means "unknown" and loadCropIndexOnly counts instead.
+   */
+  private static serializeCropForIDB(
+    crop: Crop,
+    gardenId: string,
+    activeBookCount: number | null = null,
+  ): any {
     const sanitized = this.sanitizeCropForWebStorage(crop);
     return {
+      activeBookCount,
       id: crop.id,
       gardenId,
       name: crop.name,
@@ -202,6 +233,12 @@ export class SavedCropsSQLiteStorage {
       createdBy: crop.createdBy || null,
       createdByName: crop.createdByName || null,
     };
+  }
+
+  private static countActiveBooks(books: Book[] | undefined): number {
+    let n = 0;
+    for (const b of books || []) if (!b.deleted) n++;
+    return n;
   }
 
   /**
@@ -550,10 +587,13 @@ export class SavedCropsSQLiteStorage {
   private static async migrateToSchemaV24(): Promise<void> {
     try {
       console.log("[SavedCropsStorage] Starting schema v24 migration...");
-      const rows: Array<{ crop_id: string; item_barcode: string; openLibraryData: string }> =
-        await this.db.getAllAsync(
-          "SELECT crop_id, item_barcode, openLibraryData FROM books WHERE deleted = 0 AND openLibraryData IS NOT NULL",
-        );
+      const rows: Array<{
+        crop_id: string;
+        item_barcode: string;
+        openLibraryData: string;
+      }> = await this.db.getAllAsync(
+        "SELECT crop_id, item_barcode, openLibraryData FROM books WHERE deleted = 0 AND openLibraryData IS NOT NULL",
+      );
       const cropIds = new Set<string>();
       for (const row of rows) {
         let hasRichData = false;
@@ -563,7 +603,8 @@ export class SavedCropsSQLiteStorage {
             !!parsed &&
             typeof parsed === "object" &&
             Object.entries(parsed).some(
-              ([key, value]) => key !== "Item_isbn" && value !== undefined && value !== null,
+              ([key, value]) =>
+                key !== "Item_isbn" && value !== undefined && value !== null,
             );
         } catch {
           hasRichData = false;
@@ -576,7 +617,10 @@ export class SavedCropsSQLiteStorage {
         cropIds.add(row.crop_id);
       }
       for (const cropId of cropIds) {
-        await this.db.runAsync("UPDATE crops SET isDirty = 1 WHERE crop_id = ?", [cropId]);
+        await this.db.runAsync(
+          "UPDATE crops SET isDirty = 1 WHERE crop_id = ?",
+          [cropId],
+        );
       }
       console.log(
         `[SavedCropsStorage] ✓ Schema v24 migration complete (${cropIds.size} crops queued)`,
@@ -620,7 +664,9 @@ export class SavedCropsSQLiteStorage {
         await this.db.execAsync(
           "ALTER TABLE books ADD COLUMN health_reason TEXT",
         );
-        console.log("[SavedCropsStorage] ✓ Added health_reason column to books");
+        console.log(
+          "[SavedCropsStorage] ✓ Added health_reason column to books",
+        );
       } catch (e: any) {
         if (e?.message?.includes("duplicate column name")) {
           console.log(
@@ -641,7 +687,9 @@ export class SavedCropsSQLiteStorage {
     try {
       console.log("[SavedCropsStorage] Starting schema v20 migration...");
       try {
-        await this.db.execAsync("ALTER TABLE crops ADD COLUMN cultivation TEXT");
+        await this.db.execAsync(
+          "ALTER TABLE crops ADD COLUMN cultivation TEXT",
+        );
         console.log("[SavedCropsStorage] ✓ Added cultivation column to crops");
       } catch (e: any) {
         if (e?.message?.includes("duplicate column name")) {
@@ -1477,6 +1525,13 @@ export class SavedCropsSQLiteStorage {
   /**
    * Get or generate a barcode for a book (required for composite PK)
    */
+  /**
+   * Fallback barcodes handed out this session, keyed by the book's _uniqueId,
+   * so re-saving the same barcode-less book upserts one row instead of adding
+   * a new row (with a fresh UUID) on every save.
+   */
+  private static fallbackBarcodes = new Map<string, string>();
+
   private static getBookBarcode(book: Book): string {
     // Try to get barcode from humeLibraryData
     const barcode = book.humeLibraryData?.item_barcode;
@@ -1484,8 +1539,181 @@ export class SavedCropsSQLiteStorage {
       return barcode.trim();
     }
 
-    // Generate UUID fallback for books without barcodes
+    // Generate UUID fallback for books without barcodes (stable per book)
+    if (book._uniqueId) {
+      let generated = this.fallbackBarcodes.get(book._uniqueId);
+      if (!generated) {
+        generated = `UUID-${this.generateUUID()}`;
+        this.fallbackBarcodes.set(book._uniqueId, generated);
+      }
+      return generated;
+    }
     return `UUID-${this.generateUUID()}`;
+  }
+
+  /** Columns of the books table, in insert order (crop_id first). */
+  private static readonly BOOK_INSERT_COLUMNS = [
+    "crop_id",
+    "item_barcode",
+    "author",
+    "title",
+    "cover_url",
+    "notes",
+    "user_selected",
+    "user_status",
+    "item_library_code",
+    "item_call_number",
+    "item_collection",
+    "item_type",
+    "item_status",
+    "catalog_author",
+    "catalog_title",
+    "item_category1",
+    "item_category2",
+    "item_category3",
+    "item_category4",
+    "item_category5",
+    "item_created_date",
+    "item_last_activity_date",
+    "item_legacy_total_charges",
+    "item_price",
+    "time_frame",
+    "average_annual_turnover",
+    "last_edited",
+    "deleted",
+    "isDirty",
+    "isSynced",
+    "isOnlyCopy",
+    "dataSource",
+    "openLibraryData",
+    "isbn_lookup_attempted",
+    "cover_lookup_attempted",
+    "checkout_history",
+    "title_checkout_history",
+    "author_checkout_history",
+    "title_presence",
+    "health_reason",
+  ] as const;
+
+  /**
+   * Rows per multi-row INSERT. 20 rows × 40 columns = 800 bound parameters,
+   * safely under SQLite's historical 999-variable limit.
+   */
+  private static readonly BOOK_INSERT_BATCH = 20;
+
+  /**
+   * Insert (or upsert) many books with multi-row INSERT statements.
+   * Must be called inside an open transaction. Row values are identical to
+   * the previous one-statement-per-book code; only the batching differs.
+   */
+  private static async insertBookRows(
+    db: any,
+    cropId: string,
+    books: Book[],
+    verb: "INSERT" | "INSERT OR REPLACE",
+  ): Promise<void> {
+    if (books.length === 0) return;
+    const cols = this.BOOK_INSERT_COLUMNS;
+    const rowPlaceholder = `(${cols.map(() => "?").join(", ")})`;
+    for (let start = 0; start < books.length; start += this.BOOK_INSERT_BATCH) {
+      const chunk = books.slice(start, start + this.BOOK_INSERT_BATCH);
+      const params: any[] = [];
+      for (const book of chunk) {
+        const row = this.serializeBookData(book);
+        params.push(cropId);
+        for (let c = 1; c < cols.length; c++) params.push(row[cols[c]]);
+      }
+      await db.runAsync(
+        `${verb} INTO books (${cols.join(", ")}) VALUES ${chunk
+          .map(() => rowPlaceholder)
+          .join(", ")}`,
+        params,
+      );
+    }
+  }
+
+  /**
+   * Write many books into the IndexedDB books store inside one readwrite
+   * transaction, issuing the puts together instead of awaiting each in turn.
+   */
+  private static async putBooksIDB(
+    db: any,
+    cropId: string,
+    books: Book[],
+  ): Promise<void> {
+    if (books.length === 0) return;
+    const tx = db.transaction("books", "readwrite");
+    await Promise.all([
+      ...books.map((book) =>
+        tx.store.put(this.serializeBookForIDB(book, cropId)),
+      ),
+      tx.done,
+    ]);
+  }
+
+  /**
+   * Upsert only a crop's metadata row (name, type, image, flags…), leaving
+   * its books untouched. Used by autosave after the changed books have been
+   * written with saveDirtyBooks().
+   */
+  static async saveCropMeta(
+    crop: Omit<Crop, "books">,
+    gardenId: string,
+    activeBookCount?: number,
+  ): Promise<void> {
+    const asCrop = { ...crop, books: [] } as Crop;
+    if (isWeb) {
+      return this.queueWebOperation(async () => {
+        const db = await this.getWebDB();
+        const count =
+          activeBookCount ??
+          (await db.get("crops", crop.id))?.activeBookCount ??
+          null;
+        await db.put(
+          "crops",
+          this.serializeCropForIDB(asCrop, gardenId, count),
+        );
+      });
+    }
+    return this.queueOperation(async () => {
+      const db = await this.initializeDatabase();
+      await this.upsertCropRow(db, asCrop, gardenId);
+    });
+  }
+
+  /** INSERT OR REPLACE the crops-table row for `crop` (no books). */
+  private static async upsertCropRow(
+    db: any,
+    crop: Crop,
+    gardenId: string,
+  ): Promise<void> {
+    // Consolidate image URL (prioritize local, fallback to remote)
+    const imageUrl = crop.localImageUri || crop.remoteImageUrl || null;
+    await db.runAsync(
+      `INSERT OR REPLACE INTO crops (crop_id, name, type, notes, notified_target, created_date, edited_date, image_url, deleted, garden_id, isDirty, isLocalOnly, imageNeedsUpload, searchParams, last_synced_at, tile_template, created_by, created_by_display_name, cultivation)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        crop.id,
+        crop.name,
+        normalizeCropType(crop.type),
+        crop.notes ?? null,
+        crop.notifiedTarget ?? null,
+        crop.dateCreated || new Date().toISOString(),
+        crop.lastEdited || new Date().toISOString(),
+        imageUrl,
+        crop.isDeleted ? 1 : 0,
+        gardenId,
+        crop.isDirty ? 1 : 0,
+        crop.isLocalOnly ? 1 : 0,
+        crop.imageNeedsUpload ? 1 : 0,
+        this.serializeSearchParams(crop.searchParams),
+        crop.lastSyncedAt || null,
+        crop.tileTemplate ? JSON.stringify(crop.tileTemplate) : null,
+        crop.createdBy || null,
+        crop.createdByName || null,
+        crop.cultivation ? JSON.stringify(crop.cultivation) : null,
+      ],
+    );
   }
 
   /**
@@ -1542,14 +1770,16 @@ export class SavedCropsSQLiteStorage {
       checkout_history: book.checkoutHistory
         ? JSON.stringify(book.checkoutHistory)
         : null,
-      title_checkout_history: SavedCropsSQLiteStorage.serializeCheckoutHistoryColumn(
-        book.titleCheckoutHistory,
-        book.titleCheckoutTotalItems,
-      ),
-      author_checkout_history: SavedCropsSQLiteStorage.serializeCheckoutHistoryColumn(
-        book.authorCheckoutHistory,
-        book.authorCheckoutTotalItems,
-      ),
+      title_checkout_history:
+        SavedCropsSQLiteStorage.serializeCheckoutHistoryColumn(
+          book.titleCheckoutHistory,
+          book.titleCheckoutTotalItems,
+        ),
+      author_checkout_history:
+        SavedCropsSQLiteStorage.serializeCheckoutHistoryColumn(
+          book.authorCheckoutHistory,
+          book.authorCheckoutTotalItems,
+        ),
       title_presence: book.titlePresence
         ? JSON.stringify(book.titlePresence)
         : null,
@@ -1586,7 +1816,9 @@ export class SavedCropsSQLiteStorage {
       return {
         months: Array.isArray(parsed?.months) ? parsed.months : undefined,
         totalItems:
-          typeof parsed?.totalItems === "number" ? parsed.totalItems : undefined,
+          typeof parsed?.totalItems === "number"
+            ? parsed.totalItems
+            : undefined,
       };
     } catch {
       return { months: undefined, totalItems: undefined };
@@ -1784,7 +2016,9 @@ export class SavedCropsSQLiteStorage {
         [gardenId],
       );
       console.log(
-        `[SavedCropsStorage] ✓ Deleted garden ${gardenId} from SQLite (${result.changes || 0} rows affected)`,
+        `[SavedCropsStorage] ✓ Deleted garden ${gardenId} from SQLite (${
+          result.changes || 0
+        } rows affected)`,
       );
     } catch (error) {
       console.error(
@@ -1825,7 +2059,11 @@ export class SavedCropsSQLiteStorage {
       isProtected: Boolean(row.isProtected),
       storageType: row.storageType as "firebase" | "database" | undefined,
       source: row.source as
-        "local" | "database" | "firebase" | "both" | undefined,
+        | "local"
+        | "database"
+        | "firebase"
+        | "both"
+        | undefined,
       needsSync: Boolean(row.needsSync),
       lastSyncedToDatabase: row.lastSyncedToDatabase || undefined,
       createdDate: row.created_date || undefined,
@@ -1871,11 +2109,7 @@ export class SavedCropsSQLiteStorage {
         const startTime = performance.now();
         const db = await this.getWebDB();
 
-        const tx = db.transaction("books", "readwrite");
-        for (const book of dirtyBooks) {
-          await tx.store.put(this.serializeBookForIDB(book, cropId));
-        }
-        await tx.done;
+        await this.putBooksIDB(db, cropId, dirtyBooks);
 
         // Bump the crop's lastEdited so it's clear when it was last touched
         const cropRow = await db.get("crops", cropId);
@@ -1883,12 +2117,17 @@ export class SavedCropsSQLiteStorage {
           await db.put("crops", {
             ...cropRow,
             lastEdited: new Date().toISOString(),
+            // Books were added/removed without the full list in hand; the
+            // caller (autosave) re-sets the count via saveCropMeta.
+            activeBookCount: null,
           });
         }
 
         const duration = performance.now() - startTime;
         console.log(
-          `[SavedCropsStorage.saveDirtyBooks] ✓ Web (IDB): Saved ${dirtyBooks.length} dirty books for crop ${cropId} in ${duration.toFixed(2)}ms`,
+          `[SavedCropsStorage.saveDirtyBooks] ✓ Web (IDB): Saved ${
+            dirtyBooks.length
+          } dirty books for crop ${cropId} in ${duration.toFixed(2)}ms`,
         );
         return { savedCount: dirtyBooks.length, duration };
       });
@@ -1906,74 +2145,18 @@ export class SavedCropsSQLiteStorage {
 
         await db.execAsync("BEGIN TRANSACTION");
 
-        let savedCount = 0;
-
-        // Use INSERT OR REPLACE for each dirty book
-        for (const book of dirtyBooks) {
-          const serializedBook = this.serializeBookData(book);
-
-          await db.runAsync(
-            `INSERT OR REPLACE INTO books (
-              crop_id, item_barcode, author, title, cover_url, notes, user_selected, user_status,
-              item_library_code, item_call_number, item_collection, item_type, item_status,
-              catalog_author, catalog_title, item_category1, item_category2, item_category3,
-              item_category4, item_category5, item_created_date, item_last_activity_date,
-              item_legacy_total_charges, item_price, time_frame, average_annual_turnover,
-              last_edited, deleted, isDirty, isSynced, isOnlyCopy, dataSource, openLibraryData,
-             isbn_lookup_attempted, cover_lookup_attempted, checkout_history, title_checkout_history, author_checkout_history, title_presence, health_reason
-             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [
-              cropId,
-              serializedBook.item_barcode,
-              serializedBook.author,
-              serializedBook.title,
-              serializedBook.cover_url,
-              serializedBook.notes,
-              serializedBook.user_selected,
-              serializedBook.user_status,
-              serializedBook.item_library_code,
-              serializedBook.item_call_number,
-              serializedBook.item_collection,
-              serializedBook.item_type,
-              serializedBook.item_status,
-              serializedBook.catalog_author,
-              serializedBook.catalog_title,
-              serializedBook.item_category1,
-              serializedBook.item_category2,
-              serializedBook.item_category3,
-              serializedBook.item_category4,
-              serializedBook.item_category5,
-              serializedBook.item_created_date,
-              serializedBook.item_last_activity_date,
-              serializedBook.item_legacy_total_charges,
-              serializedBook.item_price,
-              serializedBook.time_frame,
-              serializedBook.average_annual_turnover,
-              serializedBook.last_edited,
-              serializedBook.deleted,
-              serializedBook.isDirty, // Preserve — only markCropSynced clears this
-              serializedBook.isSynced,
-              serializedBook.isOnlyCopy,
-              serializedBook.dataSource,
-              serializedBook.openLibraryData,
-              serializedBook.isbn_lookup_attempted,
-              serializedBook.cover_lookup_attempted,
-              serializedBook.checkout_history,
-              serializedBook.title_checkout_history,
-              serializedBook.author_checkout_history,
-              serializedBook.title_presence,
-              serializedBook.health_reason,
-            ],
-          );
-          savedCount++;
-        }
+        // Multi-row INSERT OR REPLACE — one statement per BOOK_INSERT_BATCH
+        // books instead of one round-trip per book.
+        await this.insertBookRows(db, cropId, dirtyBooks, "INSERT OR REPLACE");
+        const savedCount = dirtyBooks.length;
 
         await db.execAsync("COMMIT");
 
         const duration = performance.now() - startTime;
         console.log(
-          `[SavedCropsStorage.saveDirtyBooks] ✓ Saved ${savedCount} dirty books for crop ${cropId} in ${duration.toFixed(2)}ms`,
+          `[SavedCropsStorage.saveDirtyBooks] ✓ Saved ${savedCount} dirty books for crop ${cropId} in ${duration.toFixed(
+            2,
+          )}ms`,
         );
 
         return { savedCount, duration };
@@ -2006,38 +2189,47 @@ export class SavedCropsSQLiteStorage {
       return this.queueWebOperation(async () => {
         const db = await this.getWebDB();
 
-        // Upsert crop metadata
-        await db.put("crops", this.serializeCropForIDB(crop, gardenId));
+        // Upsert crop metadata. A full save knows the count; a dirty-only save
+        // keeps the stored count if it writes no books, else marks it unknown.
+        let activeBookCount: number | null;
+        if (!dirtyBooksOnly) {
+          activeBookCount = this.countActiveBooks(crop.books);
+        } else if (!(crop.books || []).some((b) => b.isDirty || b.deleted)) {
+          activeBookCount =
+            (await db.get("crops", crop.id))?.activeBookCount ?? null;
+        } else {
+          activeBookCount = null;
+        }
+        await db.put(
+          "crops",
+          this.serializeCropForIDB(crop, gardenId, activeBookCount),
+        );
 
         if (!dirtyBooksOnly) {
-          // Full save: replace all books for this crop
+          // Full save: replace all books for this crop, in one transaction.
+          // Keys are [cropId, barcode]; [cropId] .. [cropId, []] spans every
+          // barcode string for this crop (arrays sort after strings).
           const tx = db.transaction("books", "readwrite");
-          const existingBookKeys: any[] = await tx.store
-            .index("cropId")
-            .getAllKeys(crop.id);
-          for (const key of existingBookKeys) {
-            await tx.store.delete(key);
-          }
-          for (const book of crop.books || []) {
-            await tx.store.put(this.serializeBookForIDB(book, crop.id));
-          }
-          await tx.done;
+          const IDBRange = (globalThis as any).IDBKeyRange;
+          await Promise.all([
+            tx.store.delete(IDBRange.bound([crop.id], [crop.id, []])),
+            ...(crop.books || []).map((book) =>
+              tx.store.put(this.serializeBookForIDB(book, crop.id)),
+            ),
+            tx.done,
+          ]);
         } else {
           // Dirty-only save: upsert only dirty/deleted books
           const dirtyBooks = (crop.books || []).filter(
             (b) => b.isDirty || b.deleted,
           );
-          if (dirtyBooks.length > 0) {
-            const tx = db.transaction("books", "readwrite");
-            for (const book of dirtyBooks) {
-              await tx.store.put(this.serializeBookForIDB(book, crop.id));
-            }
-            await tx.done;
-          }
+          await this.putBooksIDB(db, crop.id, dirtyBooks);
         }
 
         console.log(
-          `[SavedCropsStorage.saveCrop] Web (IDB): Saved crop ${crop.id} with ${crop.books?.length || 0} books to garden ${gardenId}`,
+          `[SavedCropsStorage.saveCrop] Web (IDB): Saved crop ${crop.id} with ${
+            crop.books?.length || 0
+          } books to garden ${gardenId}`,
         );
       });
     }
@@ -2047,37 +2239,9 @@ export class SavedCropsSQLiteStorage {
       const db = await this.initializeDatabase();
 
       try {
-        // Consolidate image URL (prioritize local, fallback to remote)
-        const imageUrl = crop.localImageUri || crop.remoteImageUrl || null;
-
         await db.execAsync("BEGIN TRANSACTION");
 
-        // Insert or replace the crop with new column names
-        await db.runAsync(
-          `INSERT OR REPLACE INTO crops (crop_id, name, type, notes, notified_target, created_date, edited_date, image_url, deleted, garden_id, isDirty, isLocalOnly, imageNeedsUpload, searchParams, last_synced_at, tile_template, created_by, created_by_display_name, cultivation)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            crop.id,
-            crop.name,
-            normalizeCropType(crop.type),
-            crop.notes ?? null,
-            crop.notifiedTarget ?? null,
-            crop.dateCreated || new Date().toISOString(),
-            crop.lastEdited || new Date().toISOString(),
-            imageUrl,
-            crop.isDeleted ? 1 : 0,
-            gardenId,
-            crop.isDirty ? 1 : 0,
-            crop.isLocalOnly ? 1 : 0,
-            crop.imageNeedsUpload ? 1 : 0,
-            this.serializeSearchParams(crop.searchParams),
-            crop.lastSyncedAt || null,
-            crop.tileTemplate ? JSON.stringify(crop.tileTemplate) : null,
-            crop.createdBy || null,
-            crop.createdByName || null,
-            crop.cultivation ? JSON.stringify(crop.cultivation) : null,
-          ],
-        );
+        await this.upsertCropRow(db, crop, gardenId);
 
         if (dirtyBooksOnly) {
           // Differential update: Only save dirty books, no DELETE operation
@@ -2088,64 +2252,12 @@ export class SavedCropsSQLiteStorage {
           if (dirtyBooks.length === 0) {
             // no dirty books — nothing to write
           } else {
-            for (const book of dirtyBooks) {
-              const serializedBook = this.serializeBookData(book);
-
-              await db.runAsync(
-                `INSERT OR REPLACE INTO books (
-                  crop_id, item_barcode, author, title, cover_url, notes, user_selected, user_status,
-                  item_library_code, item_call_number, item_collection, item_type, item_status,
-                  catalog_author, catalog_title, item_category1, item_category2, item_category3,
-                  item_category4, item_category5, item_created_date, item_last_activity_date,
-                  item_legacy_total_charges, item_price, time_frame, average_annual_turnover,
-                  last_edited, deleted, isDirty, isSynced, isOnlyCopy, dataSource, openLibraryData,
-                 isbn_lookup_attempted, cover_lookup_attempted, checkout_history, title_checkout_history, author_checkout_history, title_presence, health_reason
-                 )
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                [
-                  crop.id,
-                  serializedBook.item_barcode,
-                  serializedBook.author,
-                  serializedBook.title,
-                  serializedBook.cover_url,
-                  serializedBook.notes,
-                  serializedBook.user_selected,
-                  serializedBook.user_status,
-                  serializedBook.item_library_code,
-                  serializedBook.item_call_number,
-                  serializedBook.item_collection,
-                  serializedBook.item_type,
-                  serializedBook.item_status,
-                  serializedBook.catalog_author,
-                  serializedBook.catalog_title,
-                  serializedBook.item_category1,
-                  serializedBook.item_category2,
-                  serializedBook.item_category3,
-                  serializedBook.item_category4,
-                  serializedBook.item_category5,
-                  serializedBook.item_created_date,
-                  serializedBook.item_last_activity_date,
-                  serializedBook.item_legacy_total_charges,
-                  serializedBook.item_price,
-                  serializedBook.time_frame,
-                  serializedBook.average_annual_turnover,
-                  serializedBook.last_edited,
-                  serializedBook.deleted,
-                  serializedBook.isDirty, // Preserve — only markCropSynced clears this
-                  serializedBook.isSynced,
-                  serializedBook.isOnlyCopy,
-                  serializedBook.dataSource,
-                  serializedBook.openLibraryData,
-                  serializedBook.isbn_lookup_attempted,
-                  serializedBook.cover_lookup_attempted,
-                  serializedBook.checkout_history,
-                  serializedBook.title_checkout_history,
-                  serializedBook.author_checkout_history,
-                  serializedBook.title_presence,
-                  serializedBook.health_reason,
-                ],
-              );
-            }
+            await this.insertBookRows(
+              db,
+              crop.id,
+              dirtyBooks,
+              "INSERT OR REPLACE",
+            );
           }
         } else {
           // Full save: Clear existing books for this crop and insert all books
@@ -2153,64 +2265,7 @@ export class SavedCropsSQLiteStorage {
 
           // Insert all books for this crop using flattened structure
           if (crop.books && crop.books.length > 0) {
-            for (const book of crop.books) {
-              const serializedBook = this.serializeBookData(book);
-
-              await db.runAsync(
-                `INSERT INTO books (
-                  crop_id, item_barcode, author, title, cover_url, notes, user_selected, user_status,
-                  item_library_code, item_call_number, item_collection, item_type, item_status,
-                  catalog_author, catalog_title, item_category1, item_category2, item_category3,
-                  item_category4, item_category5, item_created_date, item_last_activity_date,
-                  item_legacy_total_charges, item_price, time_frame, average_annual_turnover,
-                  last_edited, deleted, isDirty, isSynced, isOnlyCopy, dataSource, openLibraryData,
-                 isbn_lookup_attempted, cover_lookup_attempted, checkout_history, title_checkout_history, author_checkout_history, title_presence, health_reason
-                 )
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                [
-                  crop.id,
-                  serializedBook.item_barcode,
-                  serializedBook.author,
-                  serializedBook.title,
-                  serializedBook.cover_url,
-                  serializedBook.notes,
-                  serializedBook.user_selected,
-                  serializedBook.user_status,
-                  serializedBook.item_library_code,
-                  serializedBook.item_call_number,
-                  serializedBook.item_collection,
-                  serializedBook.item_type,
-                  serializedBook.item_status,
-                  serializedBook.catalog_author,
-                  serializedBook.catalog_title,
-                  serializedBook.item_category1,
-                  serializedBook.item_category2,
-                  serializedBook.item_category3,
-                  serializedBook.item_category4,
-                  serializedBook.item_category5,
-                  serializedBook.item_created_date,
-                  serializedBook.item_last_activity_date,
-                  serializedBook.item_legacy_total_charges,
-                  serializedBook.item_price,
-                  serializedBook.time_frame,
-                  serializedBook.average_annual_turnover,
-                  serializedBook.last_edited,
-                  serializedBook.deleted,
-                  serializedBook.isDirty,
-                  serializedBook.isSynced,
-                  serializedBook.isOnlyCopy,
-                  serializedBook.dataSource,
-                  serializedBook.openLibraryData,
-                  serializedBook.isbn_lookup_attempted,
-                  serializedBook.cover_lookup_attempted,
-                  serializedBook.checkout_history,
-                  serializedBook.title_checkout_history,
-                  serializedBook.author_checkout_history,
-                  serializedBook.title_presence,
-                  serializedBook.health_reason,
-                ],
-              );
-            }
+            await this.insertBookRows(db, crop.id, crop.books, "INSERT");
           }
         }
 
@@ -2268,7 +2323,14 @@ export class SavedCropsSQLiteStorage {
 
         // Upsert all provided crops and their books
         for (const crop of crops) {
-          await db.put("crops", this.serializeCropForIDB(crop, gardenId));
+          await db.put(
+            "crops",
+            this.serializeCropForIDB(
+              crop,
+              gardenId,
+              this.countActiveBooks(crop.books),
+            ),
+          );
           const tx = db.transaction("books", "readwrite");
           const existingBkKeys: any[] = await tx.store
             .index("cropId")
@@ -2329,7 +2391,9 @@ export class SavedCropsSQLiteStorage {
         [gardenId],
       );
       console.log(
-        `[SavedCropsStorage.saveToStorage] Deleted ${booksDeleteResult.changes || 0} books`,
+        `[SavedCropsStorage.saveToStorage] Deleted ${
+          booksDeleteResult.changes || 0
+        } books`,
       );
 
       // Then delete the crops
@@ -2338,7 +2402,9 @@ export class SavedCropsSQLiteStorage {
         [gardenId],
       );
       console.log(
-        `[SavedCropsStorage.saveToStorage] Deleted ${cropsDeleteResult.changes || 0} crops`,
+        `[SavedCropsStorage.saveToStorage] Deleted ${
+          cropsDeleteResult.changes || 0
+        } crops`,
       );
 
       let savedCropsCount = 0;
@@ -2351,7 +2417,9 @@ export class SavedCropsSQLiteStorage {
       // Insert crops and their books
       for (const crop of crops) {
         console.log(
-          `[SavedCropsStorage.saveToStorage] Processing crop ${savedCropsCount + 1}/${crops.length}: ${crop.id} (${crop.name})`,
+          `[SavedCropsStorage.saveToStorage] Processing crop ${
+            savedCropsCount + 1
+          }/${crops.length}: ${crop.id} (${crop.name})`,
         );
 
         // Consolidate image URL
@@ -2385,70 +2453,15 @@ export class SavedCropsSQLiteStorage {
         savedCropsCount++;
 
         console.log(
-          `[SavedCropsStorage.saveToStorage] Crop ${crop.id} inserted, now processing ${crop.books?.length || 0} books...`,
+          `[SavedCropsStorage.saveToStorage] Crop ${
+            crop.id
+          } inserted, now processing ${crop.books?.length || 0} books...`,
         );
 
         // Insert books for this crop using flattened structure
         if (crop.books && crop.books.length > 0) {
-          for (const book of crop.books) {
-            const serializedBook = this.serializeBookData(book);
-
-            await db.runAsync(
-              `INSERT INTO books (
-                crop_id, item_barcode, author, title, cover_url, notes, user_selected, user_status,
-                item_library_code, item_call_number, item_collection, item_type, item_status,
-                catalog_author, catalog_title, item_category1, item_category2, item_category3,
-                item_category4, item_category5, item_created_date, item_last_activity_date,
-                item_legacy_total_charges, item_price, time_frame, average_annual_turnover,
-                last_edited, deleted, isDirty, isSynced, isOnlyCopy, dataSource, openLibraryData,
-               isbn_lookup_attempted, cover_lookup_attempted, checkout_history, title_checkout_history, author_checkout_history, title_presence, health_reason
-               )
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              [
-                crop.id,
-                serializedBook.item_barcode,
-                serializedBook.author,
-                serializedBook.title,
-                serializedBook.cover_url,
-                serializedBook.notes,
-                serializedBook.user_selected,
-                serializedBook.user_status,
-                serializedBook.item_library_code,
-                serializedBook.item_call_number,
-                serializedBook.item_collection,
-                serializedBook.item_type,
-                serializedBook.item_status,
-                serializedBook.catalog_author,
-                serializedBook.catalog_title,
-                serializedBook.item_category1,
-                serializedBook.item_category2,
-                serializedBook.item_category3,
-                serializedBook.item_category4,
-                serializedBook.item_category5,
-                serializedBook.item_created_date,
-                serializedBook.item_last_activity_date,
-                serializedBook.item_legacy_total_charges,
-                serializedBook.item_price,
-                serializedBook.time_frame,
-                serializedBook.average_annual_turnover,
-                serializedBook.last_edited,
-                serializedBook.deleted,
-                serializedBook.isDirty,
-                serializedBook.isSynced,
-                serializedBook.isOnlyCopy,
-                serializedBook.dataSource,
-                serializedBook.openLibraryData,
-                serializedBook.isbn_lookup_attempted,
-                serializedBook.cover_lookup_attempted,
-                serializedBook.checkout_history,
-                serializedBook.title_checkout_history,
-                serializedBook.author_checkout_history,
-                serializedBook.title_presence,
-                serializedBook.health_reason,
-              ],
-            );
-            savedBooksCount++;
-          }
+          await this.insertBookRows(db, crop.id, crop.books, "INSERT");
+          savedBooksCount += crop.books.length;
           console.log(
             `[SavedCropsStorage.saveToStorage] Saved ${crop.books.length} books for crop ${crop.id}`,
           );
@@ -2797,15 +2810,21 @@ export class SavedCropsSQLiteStorage {
           "gardenId",
           gardenId,
         );
-        // Count active books per crop from IDB
+        // Use the cached active-book count when the crop row has one; only
+        // crops without it pay for reading every book row.
         return Promise.all(
           cropRows.map(async (row) => {
-            const bookRows: any[] = await db.getAllFromIndex(
-              "books",
-              "cropId",
-              row.id,
-            );
-            const bookCount = bookRows.filter((b) => !b.deleted).length;
+            let bookCount: number;
+            if (typeof row.activeBookCount === "number") {
+              bookCount = row.activeBookCount;
+            } else {
+              const bookRows: any[] = await db.getAllFromIndex(
+                "books",
+                "cropId",
+                row.id,
+              );
+              bookCount = bookRows.filter((b) => !b.deleted).length;
+            }
             return {
               id: row.id,
               name: row.name,
@@ -2868,7 +2887,7 @@ export class SavedCropsSQLiteStorage {
           cultivation: this.deserializeCultivation(row.cultivation),
           createdBy: row.created_by || undefined,
           createdByName: row.created_by_display_name || undefined,
-        }) as CropIndexEntry,
+        } as CropIndexEntry),
     );
   }
 
@@ -3026,7 +3045,9 @@ export class SavedCropsSQLiteStorage {
 
       try {
         console.log(
-          `[SavedCropsStorage.hardDeleteCrop] Deleting crop permanently: ${cropId}${gardenId ? ` (garden: ${gardenId})` : " (all gardens)"}`,
+          `[SavedCropsStorage.hardDeleteCrop] Deleting crop permanently: ${cropId}${
+            gardenId ? ` (garden: ${gardenId})` : " (all gardens)"
+          }`,
         );
 
         await db.execAsync("BEGIN TRANSACTION");
@@ -3081,7 +3102,9 @@ export class SavedCropsSQLiteStorage {
     if (cropIds.length === 0) return;
 
     console.log(
-      `[SavedCropsStorage.hardDeleteCrops] Deleting ${cropIds.length} crops in batch${gardenId ? ` (garden: ${gardenId})` : ""}`,
+      `[SavedCropsStorage.hardDeleteCrops] Deleting ${
+        cropIds.length
+      } crops in batch${gardenId ? ` (garden: ${gardenId})` : ""}`,
     );
 
     if (isWeb) {
@@ -3203,7 +3226,9 @@ export class SavedCropsSQLiteStorage {
     params.push(cropId);
     params.push(gardenId);
     await db.runAsync(
-      `UPDATE crops SET ${setParts.join(", ")} WHERE crop_id = ? AND garden_id = ?`,
+      `UPDATE crops SET ${setParts.join(
+        ", ",
+      )} WHERE crop_id = ? AND garden_id = ?`,
       params,
     );
   }

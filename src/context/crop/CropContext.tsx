@@ -5,6 +5,8 @@ import React, {
   useCallback,
   useRef,
   useState,
+  useEffect,
+  useMemo,
   ReactNode,
 } from "react";
 
@@ -25,16 +27,36 @@ import {
 import { useSettings } from "../EndpointSettings";
 import { useUser } from "../UserContext";
 import { useAutosave } from "../../HarvestScreen/hooks/useAutosave";
+import { makeSyntheticBooks } from "../../dev/makeSyntheticCrop";
 
-import { CropContextType, initialCropState } from "./CropTypes";
+import {
+  CropActionsContextType,
+  CropContextType,
+  CropStateContextType,
+  CropStatusContextType,
+  initialCropState,
+} from "./CropTypes";
 import { cropActions, cropReducer } from "./CropReducer";
 import { cropToIndexEntry } from "../garden/GardenTypes";
 import { useGarden } from "../garden/GardenContext";
 import { DEFAULT_CROP_TYPE, normalizeCropType } from "../../utils/cropType";
 
 // ─────────────────────────────────────────────────────────────────────────────
-const CropCtx = createContext<CropContextType | undefined>(undefined);
+// The crop context is split three ways so components only re-render for the
+// slice they read:
+//  - state:   the loaded crop + books (changes on every edit)
+//  - status:  save bookkeeping (changes on every autosave)
+//  - actions: stable functions (practically never changes)
+const CropStateCtx = createContext<CropStateContextType | undefined>(undefined);
+const CropStatusCtx = createContext<CropStatusContextType | undefined>(
+  undefined,
+);
+const CropActionsCtx = createContext<CropActionsContextType | undefined>(
+  undefined,
+);
 const AUTOSAVE_DELAY_MS = 5000;
+/** Longest edits may wait unsaved while the user keeps editing. */
+const AUTOSAVE_MAX_WAIT_MS = 20000;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Provider
@@ -67,6 +89,28 @@ export function CropProvider({ children }: { children: ReactNode }) {
   // render), and loadCrop's guard mis-fires because stateRef still looks loaded.
   const pendingUnloadRef = useRef(false);
 
+  // Book objects known to match what is in local storage. The reducer creates
+  // a new object for every book it changes and keeps the rest, so "dirty and
+  // not in this set" means "changed since it was last written". Autosave then
+  // writes only those books, instead of every book still awaiting a server
+  // sync on every cycle.
+  const persistedBooksRef = useRef<WeakSet<Book>>(new WeakSet());
+  // Set when a crop is (re)loaded from storage; the effect below then marks
+  // the freshly loaded book objects as persisted.
+  const freshLoadRef = useRef(false);
+  const dispatchLoad = useCallback(
+    (meta: Omit<Crop, "books">, books: Book[]) => {
+      freshLoadRef.current = true;
+      dispatch(cropActions.loadCrop(meta, books));
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!freshLoadRef.current) return;
+    freshLoadRef.current = false;
+    persistedBooksRef.current = new WeakSet(state.localBooks);
+  }, [state.localBooks]);
+
   // Crops with a refresh in flight (ref guards re-entry; state drives spinners).
   const refreshingRef = useRef<Set<string>>(new Set());
   const [refreshingCropIds, setRefreshingCropIds] = useState<string[]>([]);
@@ -85,17 +129,20 @@ export function CropProvider({ children }: { children: ReactNode }) {
    */
   const _persist = useCallback(
     async (force = false) => {
-      const { crop, localBooks } = stateRef.current;
+      const { crop, localBooks, changeVersion } = stateRef.current;
       if (!crop) return;
 
       const gardenId = gardenIdRef.current;
       if (!gardenId) return;
 
+      const persisted = persistedBooksRef.current;
       dispatch(cropActions.setSaving(true));
       try {
         const dirtyBooks = localBooks.filter(
           (b) =>
             (b.isDirty === true || b.deleted === true) &&
+            // Already written in this exact state — nothing to do.
+            !persisted.has(b) &&
             // During normal autosave, defer books whose cover lookup is still
             // in-flight. They keep isDirty:true for the next cycle.
             (force || !b.isLoadingCover),
@@ -107,15 +154,34 @@ export function CropProvider({ children }: { children: ReactNode }) {
 
         if (dirtyBooks.length > 0) {
           await SavedCropsStorage.saveDirtyBooks(crop.id, dirtyBooks);
+          dirtyBooks.forEach((b) => persisted.add(b));
         }
 
-        // Persist crop metadata (name, type, image fields, etc.)
-        const fullCrop: Crop = {
-          ...crop,
-          type: normalizeCropType(crop.type, DEFAULT_CROP_TYPE),
-          books: localBooks,
-        };
-        await SavedCropsStorage.saveCrop(fullCrop, gardenId, true);
+        // Persist crop metadata (name, type, image fields, etc.) only — the
+        // changed books were written above, so don't rewrite them again.
+        // Storage now matches localBooks unless a book was deferred above, so
+        // the active count can be cached on the crop row (web crop index).
+        const anyDeferred =
+          !force &&
+          localBooks.some(
+            (b) =>
+              (b.isDirty === true || b.deleted === true) &&
+              !persisted.has(b) &&
+              b.isLoadingCover,
+          );
+        let activeBookCount: number | undefined;
+        if (!anyDeferred) {
+          activeBookCount = 0;
+          for (const b of localBooks) if (!b.deleted) activeBookCount++;
+        }
+        await SavedCropsStorage.saveCropMeta(
+          {
+            ...crop,
+            type: normalizeCropType(crop.type, DEFAULT_CROP_TYPE),
+          },
+          gardenId,
+          activeBookCount,
+        );
 
         // Keep GardenContext crop index in sync
         upsertCropEntry(cropToIndexEntry({ ...crop, books: localBooks }));
@@ -125,7 +191,9 @@ export function CropProvider({ children }: { children: ReactNode }) {
         // after a successful remote sync (performSyncOperation → markCropSynced).
         // Setting hasChanges=false (via setSaved) is enough to disarm the autosave
         // debounce without wiping the flag that the sync phase depends on.
-        dispatch(cropActions.setSaved(new Date()));
+        // Passing the version keeps hasChanges true if edits landed while
+        // this save was running, so autosave goes round again.
+        dispatch(cropActions.setSaved(new Date(), changeVersion));
       } catch (err) {
         dispatch(cropActions.setSaving(false));
         throw err;
@@ -136,16 +204,20 @@ export function CropProvider({ children }: { children: ReactNode }) {
 
   // ── Autosave ──────────────────────────────────────────────────────────────
 
-  useAutosave(state.hasChanges, {
-    onSave: _persist,
+  const autosave = useCallback(() => _persist(false), [_persist]);
+  useAutosave({
+    changeVersion: state.changeVersion,
+    hasChanges: state.hasChanges,
+    onSave: autosave,
     delay: AUTOSAVE_DELAY_MS,
+    maxWait: AUTOSAVE_MAX_WAIT_MS,
     enabled: !!state.crop,
   });
 
   // ── Public API ────────────────────────────────────────────────────────────
 
   const loadCrop = useCallback(
-    async (cropId: string, gardenId: string, force = false): Promise<void> => {
+    async (cropId: string, gardenId: string, force = false): Promise<boolean> => {
       // If this crop is already loaded AND no unload is pending, skip the SQLite
       // reload.  This prevents GardenContext / navigation events from replacing
       // localBooks (and losing in-flight ISBN/cover enrichment) when the same
@@ -164,7 +236,7 @@ export function CropProvider({ children }: { children: ReactNode }) {
         !pendingUnloadRef.current &&
         stateRef.current.crop?.id === cropId
       )
-        return;
+        return true;
       pendingUnloadRef.current = false; // Consume the flag — we're loading now
 
       dispatch(cropActions.setLoadError(null));
@@ -174,28 +246,25 @@ export function CropProvider({ children }: { children: ReactNode }) {
         // read behind any in-progress saveCrop transaction so we never see a
         // half-committed write (which would return 0 books on a freshly created
         // crop).  It also avoids loading every other crop in the garden.
-        let found = await SavedCropsStorage.loadCropById(cropId, gardenId);
-
-        // loadCropById returns null on web (AsyncStorage doesn't support it);
-        // fall back to the full garden load in that case.
-        if (!found) {
-          const crops = await SavedCropsStorage.loadFromStorage(gardenId);
-          found = crops.find((c) => c.id === cropId) ?? null;
-        }
+        // loadCropById works on both native (SQLite) and web (IndexedDB), so
+        // there is no need to fall back to loading every crop in the garden.
+        const found = await SavedCropsStorage.loadCropById(cropId, gardenId);
 
         if (!found) {
           dispatch(cropActions.setLoadError(`Crop ${cropId} not found.`));
-          return;
+          return false;
         }
         const { books, ...meta } = found;
-        dispatch(cropActions.loadCrop(meta, books));
+        dispatchLoad(meta, books);
+        return true;
       } catch (err: any) {
         dispatch(
           cropActions.setLoadError(err?.message ?? "Failed to load crop."),
         );
+        return false;
       }
     },
-    [],
+    [dispatchLoad],
   );
 
   const loadCropWithRemoteFallback = useCallback(
@@ -264,7 +333,7 @@ export function CropProvider({ children }: { children: ReactNode }) {
         upsertCropEntry(cropToIndexEntry(hydrated));
 
         const { books, ...meta } = hydrated;
-        dispatch(cropActions.loadCrop(meta, books));
+        dispatchLoad(meta, books);
         return true;
       } catch (error: any) {
         dispatch(
@@ -275,7 +344,7 @@ export function CropProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [changeGarden, loadCrop, serverlessUrl, upsertCropEntry],
+    [changeGarden, loadCrop, serverlessUrl, upsertCropEntry, dispatchLoad],
   );
 
   const unloadCrop = useCallback(async () => {
@@ -341,12 +410,33 @@ export function CropProvider({ children }: { children: ReactNode }) {
 
       // Load into CropContext
       const { books, ...meta } = newCrop;
-      dispatch(cropActions.loadCrop(meta, books));
+      dispatchLoad(meta, books);
 
       return newCrop;
     },
-    [upsertCropEntry, user],
+    [upsertCropEntry, user, dispatchLoad],
   );
+
+  // DEV ONLY (web): window.__createSyntheticCrop(n) creates and opens an
+  // n-book crop in the active garden for performance testing.
+  useEffect(() => {
+    if (!__DEV__ || typeof window === "undefined") return;
+    (window as any).__createSyntheticCrop = async (count = 2000) => {
+      const gardenId = gardenIdRef.current;
+      if (!gardenId) throw new Error("No active garden.");
+      const crop = await createAndLoadCrop(
+        gardenId,
+        `Synthetic ${count.toLocaleString()} (${new Date().toLocaleTimeString()})`,
+        undefined,
+        undefined,
+        makeSyntheticBooks(count),
+      );
+      return crop.id;
+    };
+    return () => {
+      delete (window as any).__createSyntheticCrop;
+    };
+  }, [createAndLoadCrop]);
 
   const updateCropMeta = useCallback(
     (updates: Partial<Omit<Crop, "books" | "id">>) => {
@@ -401,6 +491,7 @@ export function CropProvider({ children }: { children: ReactNode }) {
           ...stateRef.current,
           crop: mirrored,
           hasChanges: true,
+          changeVersion: stateRef.current.changeVersion + 1,
         };
 
         // Update the garden index right away so the UI reflects the change,
@@ -435,6 +526,7 @@ export function CropProvider({ children }: { children: ReactNode }) {
           imageNeedsUpload: true,
         },
         hasChanges: true,
+        changeVersion: stateRef.current.changeVersion + 1,
       };
     }
   }, []);
@@ -453,6 +545,7 @@ export function CropProvider({ children }: { children: ReactNode }) {
             tileTemplate: tileTemplate ?? undefined,
           },
           hasChanges: true,
+          changeVersion: stateRef.current.changeVersion + 1,
         };
       }
     },
@@ -486,6 +579,7 @@ export function CropProvider({ children }: { children: ReactNode }) {
           isDirty: true,
         },
         hasChanges: true,
+        changeVersion: stateRef.current.changeVersion + 1,
       };
     }
   }, []);
@@ -582,13 +676,8 @@ export function CropProvider({ children }: { children: ReactNode }) {
       let stored: Crop | null = null;
       const loadStored = async (): Promise<Crop> => {
         if (!stored) {
-          // loadCropById returns null on web; fall back to the full garden load.
-          stored =
-            (await SavedCropsStorage.loadCropById(cropId, gardenId)) ??
-            (await SavedCropsStorage.loadFromStorage(gardenId)).find(
-              (c) => c.id === cropId,
-            ) ??
-            null;
+          // loadCropById works on native and web, so no full-garden fallback.
+          stored = await SavedCropsStorage.loadCropById(cropId, gardenId);
         }
         if (!stored) throw new Error("Crop not found.");
         return stored;
@@ -642,6 +731,8 @@ export function CropProvider({ children }: { children: ReactNode }) {
             },
             localBooks: refreshed.books,
             hasChanges: true,
+            // setLocalBooks + updateCropMeta each bump the version once.
+            changeVersion: stateRef.current.changeVersion + 2,
           };
           await _persist(true);
         } else {
@@ -703,6 +794,10 @@ export function CropProvider({ children }: { children: ReactNode }) {
 
       // Full (non-dirty-only) save so all books are written with isDirty:false
       await SavedCropsStorage.saveCrop(fullCrop, gardenId);
+      // Every book is now on disk as-is; MARK_SYNCED may still copy some of
+      // them to flip isSynced, which only changes session flags.
+      const persisted = new WeakSet<Book>(cleanBooks);
+      persistedBooksRef.current = persisted;
 
       // Keep the GardenContext index current
       upsertCropEntry(cropToIndexEntry(fullCrop));
@@ -715,7 +810,7 @@ export function CropProvider({ children }: { children: ReactNode }) {
   );
 
   const syncToDatabase = useCallback(async () => {
-    const { crop, localBooks } = state;
+    const { crop, localBooks } = stateRef.current;
     if (!crop || !serverlessUrl) return;
 
     const gardenId = gardenIdRef.current;
@@ -761,51 +856,136 @@ export function CropProvider({ children }: { children: ReactNode }) {
       dispatch(cropActions.setSaving(false));
       throw err;
     }
-  }, [state, serverlessUrl, upsertCropEntry]);
+  }, [serverlessUrl, upsertCropEntry]);
 
-  // ── Context value ─────────────────────────────────────────────────────────
-  const value: CropContextType = {
-    crop: state.crop,
-    localBooks: state.localBooks,
-    hasChanges: state.hasChanges,
-    isSaving: state.isSaving,
-    lastSaved: state.lastSaved,
-    loadError: state.loadError,
-    loadCrop,
-    loadCropWithRemoteFallback,
-    unloadCrop,
-    createAndLoadCrop,
-    updateCropMeta,
-    updateCropMetaById,
-    updateCropTileTemplate,
-    updateCropImage,
-    updateCropImageRemote,
-    uploadImage,
-    addBooks,
-    updateBook,
-    removeBook,
-    setBooks,
-    updateBookByUniqueId,
-    bulkUpdateBooks,
-    setSelectionForBooks,
-    markBooksDeleted,
-    forceSave,
-    refreshCrop,
-    refreshingCropIds,
-    markCropSynced,
-    syncToDatabase,
-  };
+  // ── Context values ────────────────────────────────────────────────────────
+  const stateValue = useMemo<CropStateContextType>(
+    () => ({
+      crop: state.crop,
+      localBooks: state.localBooks,
+      loadError: state.loadError,
+      refreshingCropIds,
+    }),
+    [state.crop, state.localBooks, state.loadError, refreshingCropIds],
+  );
 
-  return <CropCtx.Provider value={value}>{children}</CropCtx.Provider>;
+  const statusValue = useMemo<CropStatusContextType>(
+    () => ({
+      hasChanges: state.hasChanges,
+      isSaving: state.isSaving,
+      lastSaved: state.lastSaved,
+    }),
+    [state.hasChanges, state.isSaving, state.lastSaved],
+  );
+
+  const actionsValue = useMemo<CropActionsContextType>(
+    () => ({
+      loadCrop,
+      loadCropWithRemoteFallback,
+      unloadCrop,
+      createAndLoadCrop,
+      updateCropMeta,
+      updateCropMetaById,
+      updateCropTileTemplate,
+      updateCropImage,
+      updateCropImageRemote,
+      uploadImage,
+      addBooks,
+      updateBook,
+      removeBook,
+      setBooks,
+      updateBookByUniqueId,
+      bulkUpdateBooks,
+      setSelectionForBooks,
+      markBooksDeleted,
+      forceSave,
+      refreshCrop,
+      markCropSynced,
+      syncToDatabase,
+    }),
+    [
+      loadCrop,
+      loadCropWithRemoteFallback,
+      unloadCrop,
+      createAndLoadCrop,
+      updateCropMeta,
+      updateCropMetaById,
+      updateCropTileTemplate,
+      updateCropImage,
+      updateCropImageRemote,
+      uploadImage,
+      addBooks,
+      updateBook,
+      removeBook,
+      setBooks,
+      updateBookByUniqueId,
+      bulkUpdateBooks,
+      setSelectionForBooks,
+      markBooksDeleted,
+      forceSave,
+      refreshCrop,
+      markCropSynced,
+      syncToDatabase,
+    ],
+  );
+
+  return (
+    <CropActionsCtx.Provider value={actionsValue}>
+      <CropStatusCtx.Provider value={statusValue}>
+        <CropStateCtx.Provider value={stateValue}>
+          {children}
+        </CropStateCtx.Provider>
+      </CropStatusCtx.Provider>
+    </CropActionsCtx.Provider>
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Hook
 // ─────────────────────────────────────────────────────────────────────────────
-export function useCrop(): CropContextType {
-  const ctx = useContext(CropCtx);
+/** Loaded crop + books. Re-renders on every book edit. */
+export function useCropState(): CropStateContextType {
+  const ctx = useContext(CropStateCtx);
   if (!ctx) {
-    throw new Error("useCrop() must be called inside <CropProvider>.");
+    throw new Error("useCropState() must be called inside <CropProvider>.");
   }
   return ctx;
+}
+
+/** Save status (hasChanges / isSaving / lastSaved). Re-renders on autosave. */
+export function useCropStatus(): CropStatusContextType {
+  const ctx = useContext(CropStatusCtx);
+  if (!ctx) {
+    throw new Error("useCropStatus() must be called inside <CropProvider>.");
+  }
+  return ctx;
+}
+
+/**
+ * Stable crop actions only. Components that just call actions (e.g. create a
+ * crop) should use this so they don't re-render on every book edit or save.
+ */
+export function useCropActions(): CropActionsContextType {
+  const ctx = useContext(CropActionsCtx);
+  if (!ctx) {
+    throw new Error("useCropActions() must be called inside <CropProvider>.");
+  }
+  return ctx;
+}
+
+/**
+ * Everything at once (state + status + actions). Kept for compatibility —
+ * prefer the narrower hooks above in components that render often.
+ */
+export function useCrop(): CropContextType {
+  const state = useContext(CropStateCtx);
+  const status = useContext(CropStatusCtx);
+  const actions = useContext(CropActionsCtx);
+  if (!state || !status || !actions) {
+    throw new Error("useCrop() must be called inside <CropProvider>.");
+  }
+  return useMemo(
+    () => ({ ...state, ...status, ...actions }),
+    [state, status, actions],
+  );
 }

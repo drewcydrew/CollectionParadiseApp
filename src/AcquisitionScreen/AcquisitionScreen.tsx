@@ -29,7 +29,7 @@ import { RootStackParamList, Book } from "../types/types";
 import { useTheme } from "../context/ThemeContext";
 import { usePreferences } from "../context/CultivatePreferences";
 import { useSettings } from "../context/EndpointSettings";
-import { useCrop } from "../context/crop/CropContext";
+import { useCropActions } from "../context/crop/CropContext";
 import { useGarden } from "../context/garden/GardenContext";
 import { useSaveCropPreferences } from "../context/SaveCropPreferencesContext";
 import { useSavedCrops } from "../context/SavedCrops";
@@ -234,7 +234,7 @@ const AcquisitionScreen: React.FC<AcquisitionScreenProps> = ({
   const { getAnalyzeDefaults } = usePreferences();
 
   const { serverlessUrl, selectedConfig } = useSettings();
-  const { createAndLoadCrop } = useCrop();
+  const { createAndLoadCrop } = useCropActions();
   const { activeGardenId } = useGarden();
   const {
     openAfterSaving: openCropAfterSaving,
