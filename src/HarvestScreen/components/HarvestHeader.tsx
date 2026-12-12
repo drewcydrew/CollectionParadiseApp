@@ -8,7 +8,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../../context/ThemeContext";
-import { useCrop } from "../../context/crop/CropContext";
+import { useCropState } from "../../context/crop/CropContext";
 import { lightColours } from "../../styles/colours";
 import { Book } from "../../types/types";
 import type { ViewMode } from "./ViewModeTabBar";
@@ -189,7 +189,7 @@ const HarvestHeader: React.FC<HarvestHeaderProps> = ({
   const themedStyles = styles(colours);
   // Read the full (unfiltered) book list from context — this does NOT change on
   // every filter interaction, so useMemos inside won't fire unnecessarily.
-  const { localBooks: currentBooks } = useCrop();
+  const { localBooks: currentBooks } = useCropState();
 
   const screenWidth = Dimensions.get("window").width;
   const isNarrowScreen = screenWidth < 400;

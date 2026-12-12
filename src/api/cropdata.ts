@@ -1390,16 +1390,6 @@ export const writeCropWithItemsToDatabase = async (
   // Map all books to database format (includes lastEdited for strategic merge)
   const items = books.map(book => mapBookToCropDataFormat(book, cropId));
   
-  // DIAGNOSTIC: Log each book's timestamp before and after mapping
-  console.log(`[Crops Sync API] DIAGNOSTIC - Timestamp verification for ${books.length} books:`);
-  books.forEach((book, index) => {
-    const mappedItem = items[index];
-    console.log(`[Crops Sync API]   Book ${index + 1}: "${book.Title?.substring(0, 30)}..."`);
-    console.log(`[Crops Sync API]     - Book.lastEdited (source): ${book.lastEdited || 'UNDEFINED'}`);
-    console.log(`[Crops Sync API]     - item.last_edited (mapped): ${mappedItem.last_edited}`);
-    console.log(`[Crops Sync API]     - Barcode: ${book.humeLibraryData?.item_barcode || 'N/A'}`);
-  });
-  
   // Log book timestamps for strategic merge verification
   const booksWithTimestamps = items.filter(item => item.last_edited).length;
   const booksWithoutTimestamps = items.filter(item => !item.last_edited).length;
@@ -1457,7 +1447,6 @@ export const writeCropWithItemsToDatabase = async (
     approxPayloadKB: size.kb,
     itemSample: items.slice(0, 3).map(summarizeItem),
   });
-  console.log("[Crops Sync API] Full payload:", JSON.stringify(syncPayload, null, 2));
   console.log("[Crops Sync API] Target URL:", `${serverlessUrl}/crops`);
 
   const url = `${serverlessUrl}/crops`;
@@ -1902,8 +1891,14 @@ export const fetchCropSyncData = async (
  * HarvestScreen: upsertGardenToDatabase, writeCropToDatabase, writeCropDataDeltaToDatabase.
  *
  * Always uses sync_mode='delta' so that books NOT in the payload are left untouched on the
- * server — matching the existing partial-update strategy. The server enforces a 2000-item
- * limit per request; since only dirty books are sent, this is rarely approached.
+ * server — matching the existing partial-update strategy.
+ *
+ * Large delta uploads are split into requests of CROP_SYNC_CHUNK_SIZE books, sent in order
+ * (the server accepts up to 20,000 per request, but smaller bodies avoid timeouts and huge
+ * JSON payloads for big crops). Results are summed. If a chunk fails the error is thrown;
+ * books from earlier chunks are already on the server and are simply skipped when re-sent
+ * (the server ignores rows whose last_edited is not newer). 'full' mode is never chunked
+ * because the server soft-deletes books missing from a full payload.
  *
  * @param cropMeta  - Crop metadata (name, type, image_url, dates, deleted, garden_id).
  *   This is the same CropPayload type used by writeCropToDatabase.
@@ -1912,7 +1907,50 @@ export const fetchCropSyncData = async (
  * @param garden    - Optional garden object. Omit (pass undefined) when the garden is not dirty,
  *   avoiding an unnecessary round-trip write to the gardens table.
  */
+export const CROP_SYNC_CHUNK_SIZE = 1500;
+
 export const writeCropSyncData = async (
+  serverlessUrl: string,
+  cropId: string,
+  cropMeta: CropPayload,
+  books: CropDataPayload[],
+  garden?: { garden_id: string; name: string | null; created_date?: string; edited_date?: string; deleted?: boolean },
+  syncMode: 'full' | 'delta' = 'delta',
+): Promise<CropSyncPostResponse> => {
+  if (syncMode === 'delta' && books.length > CROP_SYNC_CHUNK_SIZE) {
+    let combined = null as CropSyncPostResponse | null;
+    for (let start = 0; start < books.length; start += CROP_SYNC_CHUNK_SIZE) {
+      const chunk = books.slice(start, start + CROP_SYNC_CHUNK_SIZE);
+      // Garden + crop metadata go with the first chunk; later chunks repeat the
+      // crop metadata (unchanged) so each request is valid on its own.
+      const result = await postCropSyncData(
+        serverlessUrl,
+        cropId,
+        cropMeta,
+        chunk,
+        start === 0 ? garden : undefined,
+        syncMode,
+      );
+      const prev: CropSyncPostResponse | null = combined;
+      combined = prev
+        ? {
+            ...prev,
+            books: {
+              inserted: prev.books.inserted + (result.books?.inserted || 0),
+              updated: prev.books.updated + (result.books?.updated || 0),
+              deleted: prev.books.deleted + (result.books?.deleted || 0),
+              skipped: prev.books.skipped + (result.books?.skipped || 0),
+            },
+            server_time: result.server_time,
+          }
+        : result;
+    }
+    return combined!;
+  }
+  return postCropSyncData(serverlessUrl, cropId, cropMeta, books, garden, syncMode);
+};
+
+const postCropSyncData = async (
   serverlessUrl: string,
   cropId: string,
   cropMeta: CropPayload,

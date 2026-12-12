@@ -17,7 +17,7 @@ import { useSettings } from "../context/EndpointSettings";
 import { buildBarcodeCoverUrl } from "../api/coverImageUrl";
 import { fetchResultsByBarcodes } from "../api/results";
 import { prepareBooksForCropSave } from "../api/cropSavePreprocessing";
-import { useCrop } from "../context/crop/CropContext";
+import { useCropActions } from "../context/crop/CropContext";
 import { useGarden } from "../context/garden/GardenContext";
 import type {
   BookClubAssignment,
@@ -263,7 +263,7 @@ const AssignmentCover: React.FC<AssignmentCoverProps> = ({
 const BookClubsScreen: React.FC = () => {
   const { colours } = useTheme();
   const { serverlessUrl } = useSettings();
-  const { createAndLoadCrop } = useCrop();
+  const { createAndLoadCrop } = useCropActions();
   const { activeGardenId } = useGarden();
   const navigation =
     useNavigation<BottomTabNavigationProp<TabParamList, "BookClubs">>();

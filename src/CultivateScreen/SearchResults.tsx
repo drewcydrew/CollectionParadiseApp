@@ -30,7 +30,7 @@ import { StackNavigationProp } from "@react-navigation/stack";
 import { RootStackParamList } from "../types/types";
 
 import { useSavedCrops } from "../context/SavedCrops";
-import { useCrop } from "../context/crop/CropContext";
+import { useCropActions } from "../context/crop/CropContext";
 import { useGarden } from "../context/garden/GardenContext";
 import { useSaveCropPreferences } from "../context/SaveCropPreferencesContext";
 import { Crop, CropCultivation } from "../types/types";
@@ -52,6 +52,7 @@ import {
   isHiddenByStatus,
   passesCopyFilter,
 } from "./cultivateUtils";
+import { MAX_CROP_ITEMS } from "../constants/cropLimits";
 
 type ResultsMode = "weeding" | "transfer" | "find";
 
@@ -150,7 +151,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     const themedStyles = styles(colours, isWeb, isNarrowWeb);
     // Legacy context — kept only for enhanceCropBooksWithMetadata (not yet migrated)
     const { enhanceCropBooksWithMetadata } = useSavedCrops();
-    const { createAndLoadCrop } = useCrop();
+    const { createAndLoadCrop } = useCropActions();
     const { activeGardenId } = useGarden();
     const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
 
@@ -205,7 +206,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
       useState<number[]>([]);
 
     // Constants - Updated for SQLite efficiency (was 500 for AsyncStorage chunking)
-    const MAX_BOOKS_PER_CROP = 5000;
+    const MAX_BOOKS_PER_CROP = MAX_CROP_ITEMS;
 
     const statusCounts = useMemo(() => {
       let onLoan = 0;
@@ -1183,10 +1184,25 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         isAllQuantityFiltersSelected ? [] : normalizedSelectedCopyFilters,
       );
 
-    const filteredItems = statusFilteredItems.filter(filterItem);
+    // Memoized: this list can hold thousands of results and is otherwise
+    // re-filtered on every render (e.g. each keystroke in the crop name).
+    const filteredItems = useMemo(
+      () =>
+        statusFilteredItems.filter((item) =>
+          passesCopyFilter(
+            item,
+            isAllQuantityFiltersSelected ? [] : normalizedSelectedCopyFilters,
+          ),
+        ),
+      [
+        statusFilteredItems,
+        isAllQuantityFiltersSelected,
+        normalizedSelectedCopyFilters,
+      ],
+    );
 
-    // Limit display to 5000 items
-    const displayItems = filteredItems.slice(0, 5000);
+    // Limit display to the crop size limit (the list is virtualized)
+    const displayItems = filteredItems.slice(0, MAX_CROP_ITEMS);
     const isLimited = isResultsLimited;
 
     const cropUnavailableReason =
@@ -1419,7 +1435,8 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
             {isLimited && (
               <View style={themedStyles.limitNoticeContainer}>
                 <Text style={themedStyles.limitNoticeText}>
-                  Showing first 5,000 of {filteredItems.length.toLocaleString()}{" "}
+                  Showing first {displayItems.length.toLocaleString()} of{" "}
+                  {filteredItems.length.toLocaleString()}{" "}
                   results
                 </Text>
               </View>

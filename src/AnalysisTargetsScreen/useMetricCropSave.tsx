@@ -4,7 +4,7 @@ import { useNavigation } from "@react-navigation/native";
 import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
 import type { TabParamList, TargetCropCultivation } from "../types/types";
 import { useSettings } from "../context/EndpointSettings";
-import { useCrop } from "../context/crop/CropContext";
+import { useCropActions } from "../context/crop/CropContext";
 import { useGarden } from "../context/garden/GardenContext";
 import { fetchResultsByBarcodes, fetchResultsByTarget, fetchResultsLite } from "../api/results";
 import { prepareBooksForCropSave } from "../api/cropSavePreprocessing";
@@ -81,7 +81,7 @@ const buildTargetCultivation = (selection: {
 export const useMetricCropSave = () => {
   const { serverlessUrl } = useSettings();
   const { activeGardenId } = useGarden();
-  const { createAndLoadCrop } = useCrop();
+  const { createAndLoadCrop } = useCropActions();
   const navigation = useNavigation<BottomTabNavigationProp<TabParamList, "Targets">>();
   const { spreadsheetFormat, setSpreadsheetFormat } = useSaveCropPreferences();
   const [modalVisible, setModalVisible] = useState(false);

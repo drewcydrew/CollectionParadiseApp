@@ -11,7 +11,6 @@ import {
   Text,
   View,
   Image,
-  useWindowDimensions,
   TouchableOpacity,
   Animated,
 } from "react-native";
@@ -67,7 +66,6 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
     const { colours, preferredCoverImageSize } = useTheme();
     const titlePresenceAvailability = book.titlePresence?.availability;
 
-    const { width: screenWidth, height: screenHeight } = useWindowDimensions();
     const [coverLoadFailed, setCoverLoadFailed] = useState(false);
     const [isHovered, setIsHovered] = useState(false);
 
@@ -77,7 +75,7 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
 
     const spinValue = useRef(new Animated.Value(0)).current;
 
-    const themedStyles = styles(colours);
+    const themedStyles = getStyles(colours);
 
     const bookDisplayData = useMemo(() => {
       const totalTitleCopies = (titlePresenceAvailability ?? []).reduce(
@@ -356,41 +354,33 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
       </View>
     );
   },
-  (prevProps, nextProps) => {
-    return (
-      prevProps.book._uniqueId === nextProps.book._uniqueId &&
-      prevProps.isChecked === nextProps.isChecked &&
-      prevProps.columnCount === nextProps.columnCount &&
-      prevProps.showBadges === nextProps.showBadges &&
-      prevProps.badgeSettings === nextProps.badgeSettings &&
-      prevProps.book.includeProcessing === nextProps.book.includeProcessing &&
-      prevProps.book.status === nextProps.book.status &&
-      prevProps.book.CoverURL === nextProps.book.CoverURL &&
-      prevProps.book.dataSource === nextProps.book.dataSource &&
-      prevProps.book.openLibraryData?.Item_isbn ===
-        nextProps.book.openLibraryData?.Item_isbn &&
-      prevProps.book.humeLibraryData?.item_barcode ===
-        nextProps.book.humeLibraryData?.item_barcode &&
-      prevProps.book.humeLibraryData?.item_status ===
-        nextProps.book.humeLibraryData?.item_status &&
-      prevProps.book.healthReasons?.join(",") === nextProps.book.healthReasons?.join(",") &&
-      getRecentCheckoutCount(prevProps.book) === getRecentCheckoutCount(nextProps.book) &&
-      prevProps.book.titlePresence?.availability ===
-        nextProps.book.titlePresence?.availability &&
-      prevProps.book.isLoadingIsbn === nextProps.book.isLoadingIsbn &&
-      prevProps.book.isLoadingCover === nextProps.book.isLoadingCover &&
-      prevProps.book.isLoadingMetadata === nextProps.book.isLoadingMetadata &&
-      prevProps.book.isbnLookupAttempted ===
-        nextProps.book.isbnLookupAttempted &&
-      prevProps.book.coverLookupAttempted ===
-        nextProps.book.coverLookupAttempted &&
-      prevProps.book.metadataLookupAttempted ===
-        nextProps.book.metadataLookupAttempted
-    );
-  },
+  // Re-render only when this item's own inputs change. The crop reducer
+  // keeps unchanged book objects identical, so comparing `book` by identity
+  // catches every edit (title, notes, metadata…) while skipping the rest.
+  (prevProps, nextProps) =>
+    prevProps.book === nextProps.book &&
+    prevProps.index === nextProps.index &&
+    prevProps.isChecked === nextProps.isChecked &&
+    prevProps.columnCount === nextProps.columnCount &&
+    prevProps.showBadges === nextProps.showBadges &&
+    prevProps.badgeSettings === nextProps.badgeSettings &&
+    prevProps.onCheckboxChange === nextProps.onCheckboxChange &&
+    prevProps.onBookPress === nextProps.onBookPress &&
+    prevProps.onBookUpdate === nextProps.onBookUpdate,
 );
 
 BookGalleryItem.displayName = "BookGalleryItem.web";
+
+// One StyleSheet per colour palette, shared by every gallery item.
+const stylesCache = new WeakMap<object, ReturnType<typeof styles>>();
+const getStyles = (colours: typeof lightColours) => {
+  let cached = stylesCache.get(colours);
+  if (!cached) {
+    cached = styles(colours);
+    stylesCache.set(colours, cached);
+  }
+  return cached;
+};
 
 const styles = (colours: typeof lightColours) =>
   StyleSheet.create({

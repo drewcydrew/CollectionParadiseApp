@@ -14,6 +14,16 @@ import { useCrop } from "../../context/crop/CropContext";
 import { useSettings } from "../../context/EndpointSettings"; // ADD: Import useSettings
 import { useGarden } from "../../context/garden/GardenContext";
 import { CropIndexEntry } from "../../context/garden/GardenTypes";
+import {
+  BATCH_LOOKUP_CONCURRENCY,
+  createPatchBuffer,
+  createThrottle,
+  runWithConcurrency,
+} from "../../utils/concurrency";
+
+/** How often batch lookups apply their buffered book updates / progress. */
+const BATCH_FLUSH_MS = 250;
+const PROGRESS_THROTTLE_MS = 150;
 
 // Add type interfaces for progress states
 interface CoverProgress {
@@ -479,6 +489,15 @@ export const useHarvestActions = (
     };
     state.setCoverProgress(initialProgress);
 
+    // Book results are buffered and applied in batches, and progress updates
+    // are throttled: one reducer dispatch per book re-rendered the whole list
+    // for every book in the selection.
+    const bookPatches = createPatchBuffer<Partial<Book>>(
+      bulkUpdateBooks,
+      BATCH_FLUSH_MS,
+    );
+    const progressThrottle = createThrottle(PROGRESS_THROTTLE_MS);
+
     try {
       let isbnFoundCount = 0;
       let isbnFailedCount = 0;
@@ -488,211 +507,219 @@ export const useHarvestActions = (
       let processedCount = 0;
       let coverReplacedCount = 0;
 
-      // Function to update progress in real-time
+      // Function to update progress in real-time (throttled)
       const updateProgress = (message: string) => {
-        state.setCoverProgress((prev: CoverProgress | null) =>
-          prev
-            ? {
-                ...prev,
-                processedCount,
-                isbnFoundCount,
-                isbnFailedCount,
-                coverFoundCount,
-                coverFailedCount,
-                rateLimitedCount,
-                lastMessage: message,
-              }
-            : null,
+        progressThrottle.run(() =>
+          state.setCoverProgress((prev: CoverProgress | null) =>
+            prev
+              ? {
+                  ...prev,
+                  processedCount,
+                  isbnFoundCount,
+                  isbnFailedCount,
+                  coverFoundCount,
+                  coverFailedCount,
+                  rateLimitedCount,
+                  lastMessage: message,
+                }
+              : null,
+          ),
         );
       };
 
-      // Function to update a single book in real-time (handleGetCovers)
+      // Queue an update for a single book (applied in the next batch)
       const updateBookRealTime = (
         bookToUpdate: Book,
         updates: Partial<Book>,
       ) => {
         if (bookToUpdate._uniqueId) {
-          updateBookByUniqueId(bookToUpdate._uniqueId, updates);
+          bookPatches.queue(bookToUpdate._uniqueId, updates);
         }
       };
 
-      // Create all enhancement promises simultaneously
-      const allProcessingPromises = booksToProcess.map(async (book) => {
-        try {
-          const currentProcessed = ++processedCount;
-          const hadExistingCover = !!book.CoverURL;
-          updateProgress(
-            `Processing book ${currentProcessed}/${booksToProcess.length}${
-              hadExistingCover ? " (re-checking existing cover)" : ""
-            }...`,
-          );
-
-          // First, get all available ISBNs
-          let availableIsbns: string[] = [];
-
-          // Start with existing ISBN if available
-          if (book.openLibraryData?.Item_isbn) {
-            availableIsbns.push(book.openLibraryData.Item_isbn);
-          }
-
-          // Fetch additional ISBNs if we have a barcode
-          if (book.humeLibraryData?.item_barcode) {
-            try {
-              updateProgress(
-                `Looking up ISBNs for book ${currentProcessed}/${booksToProcess.length}...`,
-              );
-              const result = await lookupIsbn(
-                serverlessUrl, // ADD: Pass serverlessUrl as first parameter
-                book.humeLibraryData.item_barcode,
-              );
-
-              if (result?.success && result.isbns?.length > 0) {
-                // Extract all ISBNs and clean them
-                const fetchedIsbns = result.isbns
-                  .map((entry) => cleanIsbn(entry.isbn))
-                  .filter((isbn) => isbn && isbn.length > 0);
-
-                // Combine with existing ISBN and remove duplicates
-                const allIsbns = [
-                  ...new Set([...availableIsbns, ...fetchedIsbns]),
-                ];
-                availableIsbns = allIsbns;
-              }
-            } catch (error) {
-              if (
-                error instanceof Error &&
-                (error.message.includes("rate") ||
-                  error.message.includes("429"))
-              ) {
-                rateLimitedCount++;
-                updateProgress(`Rate limited on book ${currentProcessed}...`);
-                return {
-                  book,
-                  success: false,
-                  reason: "rate_limited",
-                  hadExistingCover,
-                };
-              }
-            }
-          }
-
-          // If no ISBNs available, fail early
-          if (availableIsbns.length === 0) {
-            isbnFailedCount++;
+      // Look up covers with a bounded number of requests in flight
+      const allProcessingPromises = runWithConcurrency(
+        booksToProcess,
+        BATCH_LOOKUP_CONCURRENCY,
+        async (book) => {
+          try {
+            const currentProcessed = ++processedCount;
+            const hadExistingCover = !!book.CoverURL;
             updateProgress(
-              `No ISBNs available for book ${currentProcessed}...`,
+              `Processing book ${currentProcessed}/${booksToProcess.length}${
+                hadExistingCover ? " (re-checking existing cover)" : ""
+              }...`,
             );
-            return {
-              book,
-              success: false,
-              reason: "no_isbn",
-              hadExistingCover,
-            };
-          }
 
-          isbnFoundCount++;
+            // First, get all available ISBNs
+            let availableIsbns: string[] = [];
 
-          // Try each ISBN until we find a valid cover
-          let foundValidCover = false;
-          let coverUrl: string | undefined;
-          let successfulIsbn: string | undefined;
-
-          for (let i = 0; i < availableIsbns.length && !foundValidCover; i++) {
-            const isbn = availableIsbns[i];
-
-            try {
-              updateProgress(
-                `Trying ISBN ${i + 1}/${
-                  availableIsbns.length
-                } for book ${currentProcessed}/${booksToProcess.length}...`,
-              );
-
-              const coverResult = await lookupCoverFromSyndetics(isbn);
-
-              if (coverResult && coverResult.coverImages?.syndetics) {
-                // Skip validation and just use the URL directly
-                foundValidCover = true;
-                coverUrl = coverResult.coverImages.syndetics;
-                successfulIsbn = isbn;
-                break;
-              }
-            } catch (coverError) {
-              // Continue to next ISBN
+            // Start with existing ISBN if available
+            if (book.openLibraryData?.Item_isbn) {
+              availableIsbns.push(book.openLibraryData.Item_isbn);
             }
-          }
 
-          // Process results after trying all ISBNs
-          if (foundValidCover && coverUrl && successfulIsbn) {
-            coverFoundCount++;
-            if (hadExistingCover) {
-              coverReplacedCount++;
+            // Fetch additional ISBNs if we have a barcode
+            if (book.humeLibraryData?.item_barcode) {
+              try {
+                updateProgress(
+                  `Looking up ISBNs for book ${currentProcessed}/${booksToProcess.length}...`,
+                );
+                const result = await lookupIsbn(
+                  serverlessUrl, // ADD: Pass serverlessUrl as first parameter
+                  book.humeLibraryData.item_barcode,
+                );
+
+                if (result?.success && result.isbns?.length > 0) {
+                  // Extract all ISBNs and clean them
+                  const fetchedIsbns = result.isbns
+                    .map((entry) => cleanIsbn(entry.isbn))
+                    .filter((isbn) => isbn && isbn.length > 0);
+
+                  // Combine with existing ISBN and remove duplicates
+                  const allIsbns = [
+                    ...new Set([...availableIsbns, ...fetchedIsbns]),
+                  ];
+                  availableIsbns = allIsbns;
+                }
+              } catch (error) {
+                if (
+                  error instanceof Error &&
+                  (error.message.includes("rate") ||
+                    error.message.includes("429"))
+                ) {
+                  rateLimitedCount++;
+                  updateProgress(`Rate limited on book ${currentProcessed}...`);
+                  return {
+                    book,
+                    success: false,
+                    reason: "rate_limited",
+                    hadExistingCover,
+                  };
+                }
+              }
+            }
+
+            // If no ISBNs available, fail early
+            if (availableIsbns.length === 0) {
+              isbnFailedCount++;
               updateProgress(
-                `Replaced existing cover for book ${currentProcessed} using ISBN ${successfulIsbn}!`,
+                `No ISBNs available for book ${currentProcessed}...`,
               );
+              return {
+                book,
+                success: false,
+                reason: "no_isbn",
+                hadExistingCover,
+              };
+            }
+
+            isbnFoundCount++;
+
+            // Try each ISBN until we find a valid cover
+            let foundValidCover = false;
+            let coverUrl: string | undefined;
+            let successfulIsbn: string | undefined;
+
+            for (let i = 0; i < availableIsbns.length && !foundValidCover; i++) {
+              const isbn = availableIsbns[i];
+
+              try {
+                updateProgress(
+                  `Trying ISBN ${i + 1}/${
+                    availableIsbns.length
+                  } for book ${currentProcessed}/${booksToProcess.length}...`,
+                );
+
+                const coverResult = await lookupCoverFromSyndetics(isbn);
+
+                if (coverResult && coverResult.coverImages?.syndetics) {
+                  // Skip validation and just use the URL directly
+                  foundValidCover = true;
+                  coverUrl = coverResult.coverImages.syndetics;
+                  successfulIsbn = isbn;
+                  break;
+                }
+              } catch (coverError) {
+                // Continue to next ISBN
+              }
+            }
+
+            // Process results after trying all ISBNs
+            if (foundValidCover && coverUrl && successfulIsbn) {
+              coverFoundCount++;
+              if (hadExistingCover) {
+                coverReplacedCount++;
+                updateProgress(
+                  `Replaced existing cover for book ${currentProcessed} using ISBN ${successfulIsbn}!`,
+                );
+              } else {
+                updateProgress(
+                  `Found valid cover for book ${currentProcessed} using ISBN ${successfulIsbn}!`,
+                );
+              }
+
+              // Update book with successful ISBN and cover
+              updateBookRealTime(book, {
+                openLibraryData: {
+                  ...book.openLibraryData,
+                  Item_isbn: successfulIsbn,
+                },
+                CoverURL: coverUrl,
+                dataSource: "syndetics",
+                coverLookupAttempted: true,
+              });
+
+              return {
+                book,
+                success: true,
+                reason: "cover_found",
+                hadExistingCover,
+              };
             } else {
+              coverFailedCount++;
               updateProgress(
-                `Found valid cover for book ${currentProcessed} using ISBN ${successfulIsbn}!`,
+                `No valid cover found for book ${currentProcessed} after trying ${
+                  availableIsbns.length
+                } ISBN${availableIsbns.length !== 1 ? "s" : ""}...`,
               );
+
+              // Update with the first valid ISBN even if no cover found
+              const primaryIsbn = availableIsbns[0];
+              updateBookRealTime(book, {
+                openLibraryData: {
+                  ...book.openLibraryData,
+                  Item_isbn: primaryIsbn,
+                },
+                coverLookupAttempted: true,
+                // If no cover found and book had no existing cover, clear cover data
+                ...(hadExistingCover
+                  ? {}
+                  : { CoverURL: undefined, dataSource: undefined }),
+              });
+
+              return {
+                book,
+                success: false,
+                reason: "no_valid_cover_found",
+                hadExistingCover,
+              };
             }
-
-            // Update book with successful ISBN and cover
-            updateBookRealTime(book, {
-              openLibraryData: {
-                ...book.openLibraryData,
-                Item_isbn: successfulIsbn,
-              },
-              CoverURL: coverUrl,
-              dataSource: "syndetics",
-              coverLookupAttempted: true,
-            });
-
-            return {
-              book,
-              success: true,
-              reason: "cover_found",
-              hadExistingCover,
-            };
-          } else {
-            coverFailedCount++;
-            updateProgress(
-              `No valid cover found for book ${currentProcessed} after trying ${
-                availableIsbns.length
-              } ISBN${availableIsbns.length !== 1 ? "s" : ""}...`,
-            );
-
-            // Update with the first valid ISBN even if no cover found
-            const primaryIsbn = availableIsbns[0];
-            updateBookRealTime(book, {
-              openLibraryData: {
-                ...book.openLibraryData,
-                Item_isbn: primaryIsbn,
-              },
-              coverLookupAttempted: true,
-              // If no cover found and book had no existing cover, clear cover data
-              ...(hadExistingCover
-                ? {}
-                : { CoverURL: undefined, dataSource: undefined }),
-            });
-
+          } catch (error) {
             return {
               book,
               success: false,
-              reason: "no_valid_cover_found",
-              hadExistingCover,
+              reason: "processing_error",
+              hadExistingCover: !!book.CoverURL,
             };
           }
-        } catch (error) {
-          return {
-            book,
-            success: false,
-            reason: "processing_error",
-            hadExistingCover: !!book.CoverURL,
-          };
-        }
-      });
+        },
+      );
 
-      // Wait for all processing to complete simultaneously
-      const results = await Promise.allSettled(allProcessingPromises);
+      // Wait for all processing to complete
+      const results = await allProcessingPromises;
+      bookPatches.flush();
+      progressThrottle.flush();
 
       // Process results
       results.forEach((result) => {
@@ -730,6 +757,8 @@ export const useHarvestActions = (
       });
       state.setCoverCompletionModalVisible(true);
     } catch (error) {
+      bookPatches.flush();
+      progressThrottle.cancel();
       // Mark progress as failed
       state.setCoverProgress((prev: CoverProgress | null) =>
         prev
@@ -759,7 +788,7 @@ export const useHarvestActions = (
         state.setCoverProgress(null);
       }, 5000);
     }
-  }, [localBooks, state, cleanIsbn, serverlessUrl, updateBookByUniqueId]); // covers
+  }, [localBooks, state, cleanIsbn, serverlessUrl, bulkUpdateBooks]); // covers
 
   const handleGetMetadata = useCallback(async () => {
     const selectedBooks = localBooks.filter(
@@ -817,6 +846,13 @@ export const useHarvestActions = (
     };
     state.setMetadataProgress(initialProgress);
 
+    // Buffered book updates + throttled progress (see handleGetCovers).
+    const bookPatches = createPatchBuffer<Partial<Book>>(
+      bulkUpdateBooks,
+      BATCH_FLUSH_MS,
+    );
+    const progressThrottle = createThrottle(PROGRESS_THROTTLE_MS);
+
     try {
       let processedCount = 0;
       let isbnFoundCount = 0;
@@ -825,36 +861,40 @@ export const useHarvestActions = (
       let metadataFailedCount = 0;
       let rateLimitedCount = 0;
 
-      // Function to update progress in real-time
+      // Function to update progress in real-time (throttled)
       const updateProgress = (message: string) => {
-        state.setMetadataProgress((prev: MetadataProgress | null) =>
-          prev
-            ? {
-                ...prev,
-                processedCount,
-                isbnFoundCount,
-                isbnFailedCount,
-                metadataFoundCount,
-                metadataFailedCount,
-                rateLimitedCount,
-                lastMessage: message,
-              }
-            : null,
+        progressThrottle.run(() =>
+          state.setMetadataProgress((prev: MetadataProgress | null) =>
+            prev
+              ? {
+                  ...prev,
+                  processedCount,
+                  isbnFoundCount,
+                  isbnFailedCount,
+                  metadataFoundCount,
+                  metadataFailedCount,
+                  rateLimitedCount,
+                  lastMessage: message,
+                }
+              : null,
+          ),
         );
       };
 
-      // Function to update a single book in real-time (handleGetMetadata)
+      // Queue an update for a single book (applied in the next batch)
       const updateBookRealTime = (
         bookToUpdate: Book,
         updates: Partial<Book>,
       ) => {
         if (bookToUpdate._uniqueId) {
-          updateBookByUniqueId(bookToUpdate._uniqueId, updates);
+          bookPatches.queue(bookToUpdate._uniqueId, updates);
         }
       };
 
-      // CREATE SIMULTANEOUS PROMISES for complete book enhancement
-      const enhancementPromises = booksNeedingMetadata.map(
+      // Enhance books with a bounded number of requests in flight
+      const enhancementPromises = runWithConcurrency(
+        booksNeedingMetadata,
+        BATCH_LOOKUP_CONCURRENCY,
         async (book, index) => {
           try {
             const currentProcessed = ++processedCount;
@@ -1032,7 +1072,9 @@ export const useHarvestActions = (
       );
 
       // WAIT FOR ALL ENHANCEMENT PROMISES TO COMPLETE
-      const results = await Promise.allSettled(enhancementPromises);
+      const results = await enhancementPromises;
+      bookPatches.flush();
+      progressThrottle.flush();
 
       // Process results
       results.forEach((result, index) => {
@@ -1070,10 +1112,12 @@ export const useHarvestActions = (
       });
       state.setConfirmationModalVisible(true);
     } finally {
+      bookPatches.flush();
+      progressThrottle.cancel();
       state.setIsLoadingMetadata(false);
       state.setMetadataProgress(null);
     }
-  }, [localBooks, state, cleanIsbn, serverlessUrl, updateBookByUniqueId]); // metadata
+  }, [localBooks, state, cleanIsbn, serverlessUrl, bulkUpdateBooks]); // metadata
 
   const handleGetIsbns = useCallback(async () => {
     // Process ALL books, not just selected ones
@@ -1099,71 +1143,80 @@ export const useHarvestActions = (
     }
 
     state.setIsLoadingIsbns(true);
+    const bookPatches = createPatchBuffer<Partial<Book>>(
+      bulkUpdateBooks,
+      BATCH_FLUSH_MS,
+    );
 
     try {
-      // Function to update a single book immediately (handleGetIsbns)
+      // Queue an update for a single book (applied in the next batch)
       const updateBookRealTime = (
         bookToUpdate: Book,
         updates: Partial<Book>,
       ) => {
         if (bookToUpdate._uniqueId) {
-          updateBookByUniqueId(bookToUpdate._uniqueId, updates);
+          bookPatches.queue(bookToUpdate._uniqueId, updates);
         }
       };
 
-      // Start all ISBN lookups simultaneously - each updates immediately
-      const allProcessingPromises = booksNeedingIsbns.map(async (book) => {
-        // Get ISBN for this book
-        if (!book.humeLibraryData?.item_barcode) {
-          return { book, success: false, reason: "no_barcode_available" };
-        }
+      // ISBN lookups with a bounded number of requests in flight
+      const allProcessingPromises = runWithConcurrency(
+        booksNeedingIsbns,
+        BATCH_LOOKUP_CONCURRENCY,
+        async (book) => {
+          // Get ISBN for this book
+          if (!book.humeLibraryData?.item_barcode) {
+            return { book, success: false, reason: "no_barcode_available" };
+          }
 
-        try {
-          const result = await lookupIsbn(
-            serverlessUrl, // ADD: Pass serverlessUrl as first parameter
-            book.humeLibraryData.item_barcode,
-          );
+          try {
+            const result = await lookupIsbn(
+              serverlessUrl, // ADD: Pass serverlessUrl as first parameter
+              book.humeLibraryData.item_barcode,
+            );
 
-          if (result?.success && result.isbns?.length > 0) {
-            const rawIsbn = result.isbns[0].isbn;
-            const cleanedIsbn = cleanIsbn(rawIsbn);
+            if (result?.success && result.isbns?.length > 0) {
+              const rawIsbn = result.isbns[0].isbn;
+              const cleanedIsbn = cleanIsbn(rawIsbn);
 
-            if (cleanedIsbn) {
-              // Construct Syndetics cover URL
-              const syndeticsUrl = `https://syndetics.com/index.aspx?isbn=${cleanedIsbn}/MC.GIF`;
+              if (cleanedIsbn) {
+                // Construct Syndetics cover URL
+                const syndeticsUrl = `https://syndetics.com/index.aspx?isbn=${cleanedIsbn}/MC.GIF`;
 
-              // Update book with ISBN and cover URL IMMEDIATELY
-              updateBookRealTime(book, {
-                openLibraryData: {
-                  ...book.openLibraryData,
-                  Item_isbn: cleanedIsbn,
-                },
-                // Set cover URL only if book doesn't already have one
-                CoverURL: book.CoverURL || syndeticsUrl,
-                // Set data source to syndetics if we're adding the cover
-                dataSource: book.CoverURL ? book.dataSource : "syndetics",
-              });
+                // Update book with ISBN and cover URL IMMEDIATELY
+                updateBookRealTime(book, {
+                  openLibraryData: {
+                    ...book.openLibraryData,
+                    Item_isbn: cleanedIsbn,
+                  },
+                  // Set cover URL only if book doesn't already have one
+                  CoverURL: book.CoverURL || syndeticsUrl,
+                  // Set data source to syndetics if we're adding the cover
+                  dataSource: book.CoverURL ? book.dataSource : "syndetics",
+                });
 
-              return { book, success: true, reason: "isbn_found" };
+                return { book, success: true, reason: "isbn_found" };
+              } else {
+                return { book, success: false, reason: "invalid_isbn" };
+              }
             } else {
-              return { book, success: false, reason: "invalid_isbn" };
+              return { book, success: false, reason: "no_isbn" };
             }
-          } else {
-            return { book, success: false, reason: "no_isbn" };
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              (error.message.includes("rate") || error.message.includes("429"))
+            ) {
+              return { book, success: false, reason: "rate_limited" };
+            }
+            return { book, success: false, reason: "isbn_error" };
           }
-        } catch (error) {
-          if (
-            error instanceof Error &&
-            (error.message.includes("rate") || error.message.includes("429"))
-          ) {
-            return { book, success: false, reason: "rate_limited" };
-          }
-          return { book, success: false, reason: "isbn_error" };
-        }
-      });
+        },
+      );
 
       // Wait for all processing to complete and THEN turn off loading
-      const results = await Promise.allSettled(allProcessingPromises);
+      const results = await allProcessingPromises;
+      bookPatches.flush();
 
       // Process results for logging
       let isbnFoundCount = 0;
@@ -1193,10 +1246,11 @@ export const useHarvestActions = (
         `Error: ${error instanceof Error ? error.message : "Unknown error"}`,
       );
     } finally {
+      bookPatches.flush();
       // NOW turn off loading after everything is complete
       state.setIsLoadingIsbns(false);
     }
-  }, [localBooks, cleanIsbn, state, serverlessUrl, updateBookByUniqueId]); // isbns
+  }, [localBooks, cleanIsbn, state, serverlessUrl, bulkUpdateBooks]); // isbns
 
   // Calculate and persist isOnlyCopy status for all books in the crop.
   // Uses the batch endpoint so all books are looked up in as few HTTP requests
@@ -1598,8 +1652,11 @@ export const useHarvestActions = (
         const currentActiveCount = localBooks.filter((b) => !b.deleted).length;
 
         // Soft-delete duplicates (tombstone) via MARK_DELETED reducer action
+        const booksById = new Map(
+          localBooks.map((bk) => [bk._uniqueId, bk] as const),
+        );
         const softDeletedIds = Array.from(duplicatesToRemove).filter((id) => {
-          const b = localBooks.find((bk) => bk._uniqueId === id);
+          const b = booksById.get(id);
           return b && !b.deleted;
         });
 
@@ -1786,16 +1843,16 @@ export const useHarvestActions = (
 
     state.setIsLoadingCheckoutHistory(true);
 
-    // Mark each book as loading (session-only)
-    for (const book of selectedBooks) {
-      if (book._uniqueId && book.humeLibraryData?.item_barcode) {
-        updateBookByUniqueId(
-          book._uniqueId,
-          { isLoadingCheckoutHistory: true },
-          { skipDirty: true },
-        );
-      }
-    }
+    // Mark each book as loading (session-only) — one batched update
+    bulkUpdateBooks(
+      selectedBooks
+        .filter((book) => book._uniqueId && book.humeLibraryData?.item_barcode)
+        .map((book) => ({
+          uniqueId: book._uniqueId!,
+          patch: { isLoadingCheckoutHistory: true },
+          skipDirty: true,
+        })),
+    );
 
     try {
       const historyMap = await fetchCheckoutHistoryByBarcodes(
@@ -1803,19 +1860,24 @@ export const useHarvestActions = (
         barcodes,
       );
 
+      const updates: { uniqueId: string; patch: Partial<Book> }[] = [];
       for (const book of selectedBooks) {
         const barcode = book.humeLibraryData?.item_barcode;
         if (!book._uniqueId || !barcode) continue;
         const history = historyMap.get(barcode.trim().toLowerCase());
-        updateBookByUniqueId(book._uniqueId, {
-          checkoutHistory: history ?? [],
-          isLoadingCheckoutHistory: false,
+        updates.push({
+          uniqueId: book._uniqueId,
+          patch: {
+            checkoutHistory: history ?? [],
+            isLoadingCheckoutHistory: false,
+          },
         });
       }
+      bulkUpdateBooks(updates);
     } finally {
       state.setIsLoadingCheckoutHistory(false);
     }
-  }, [localBooks, serverlessUrl, state, updateBookByUniqueId]);
+  }, [localBooks, serverlessUrl, state, bulkUpdateBooks]);
 
   const handleGetTitleCheckoutHistory = useCallback(async () => {
     const selectedBooks = localBooks.filter(

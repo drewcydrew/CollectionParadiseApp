@@ -31,7 +31,7 @@ import {
   fetchResultsByBarcodes,
 } from "../../api/results";
 import { prepareBooksForCropSave } from "../../api/cropSavePreprocessing";
-import { useCrop } from "../../context/crop/CropContext";
+import { useCropActions } from "../../context/crop/CropContext";
 import { useGarden } from "../../context/garden/GardenContext";
 import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
@@ -85,7 +85,7 @@ const BookEditor: React.FC<BookEditorProps> = ({
   const { colours, preferredCoverImageSize } = useTheme();
   const themedStyles = styles(colours);
   const { serverlessUrl, selectedConfig } = useSettings();
-  const { createAndLoadCrop } = useCrop();
+  const { createAndLoadCrop } = useCropActions();
   const { activeGardenId } = useGarden();
   const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
 

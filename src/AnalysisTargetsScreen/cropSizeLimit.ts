@@ -5,9 +5,10 @@ import type {
 } from "../api/targetsCharts";
 import { unionMatchingItems } from "./targetsScoreUtils";
 import { MAX_ITEM_EXPORT } from "../api/itemExport";
+import { MAX_CROP_ITEMS } from "../constants/cropLimits";
 
-/** Crops larger than this misbehave, so the summary cards do not offer to create them. */
-export const MAX_SUMMARY_CROP_ITEMS = 2000;
+/** Largest crop the summary cards offer to create (the shared crop size limit). */
+export const MAX_SUMMARY_CROP_ITEMS = MAX_CROP_ITEMS;
 
 /** Spreadsheet exports skip crop storage, so they allow far larger selections. */
 export const MAX_EXPORT_ITEMS = MAX_ITEM_EXPORT;

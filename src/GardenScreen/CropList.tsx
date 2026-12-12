@@ -184,16 +184,12 @@ const CropList: React.FC<{
     }
 
     // Load the full crop (with books) from SQLite on demand
-    let fullCrop: Crop | null = await SavedCropsStorage.loadCropById(
+    // (loadCropById works on native and web, so there is no need to fall back
+    // to loading every crop in the garden.)
+    const fullCrop: Crop | null = await SavedCropsStorage.loadCropById(
       entry.id,
       activeGardenId ?? "Demo",
     );
-    if (!fullCrop) {
-      const loaded = await SavedCropsStorage.loadFromStorage(
-        activeGardenId ?? "Demo",
-      );
-      fullCrop = loaded.find((c) => c.id === entry.id) ?? null;
-    }
     if (fullCrop) {
       setSelectedCrop(fullCrop);
       setActionModalVisible(true);

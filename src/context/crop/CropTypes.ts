@@ -15,6 +15,12 @@ export interface CropState {
   localBooks: Book[];
   /** True when localBooks or crop metadata differs from what is saved in SQLite. */
   hasChanges: boolean;
+  /**
+   * Monotonic counter bumped on every persisted edit. Autosave debounces on it
+   * (a true trailing debounce) and SET_SAVED compares it so edits made while a
+   * save is in flight keep `hasChanges` true.
+   */
+  changeVersion: number;
   /** True while an autosave (or forceSave) is writing to SQLite. */
   isSaving: boolean;
   /** Timestamp of the last successful SQLite save. */
@@ -27,27 +33,45 @@ export const initialCropState: CropState = {
   crop: null,
   localBooks: [],
   hasChanges: false,
+  changeVersion: 0,
   isSaving: false,
   lastSaved: null,
   loadError: null,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CropContextType — public API exposed via useCrop()
+// Crop context API — split into state / status / actions slices.
+// useCrop() returns all three combined.
 // ─────────────────────────────────────────────────────────────────────────────
-export interface CropContextType {
-  // State
+/** Loaded crop data — changes on every book edit. */
+export interface CropStateContextType {
   crop: Omit<Crop, "books"> | null;
   localBooks: Book[];
+  loadError: string | null;
+  /** IDs of crops with a refresh currently in flight. */
+  refreshingCropIds: string[];
+}
+
+/** Save bookkeeping — changes around every autosave. */
+export interface CropStatusContextType {
   hasChanges: boolean;
   isSaving: boolean;
   lastSaved: Date | null;
-  loadError: string | null;
+}
 
+/** Combined view returned by useCrop(). */
+export type CropContextType = CropStateContextType &
+  CropStatusContextType &
+  CropActionsContextType;
+
+/** Stable action functions. */
+export interface CropActionsContextType {
   // Lifecycle
   /** Load a crop (metadata + books) from SQLite into context.
-   *  Pass `force: true` to bypass the same-crop guard and reload from storage. */
-  loadCrop: (cropId: string, gardenId: string, force?: boolean) => Promise<void>;
+   *  Pass `force: true` to bypass the same-crop guard and reload from storage.
+   *  Resolves true when the crop is loaded (or already was), false when it
+   *  could not be found or failed to load. */
+  loadCrop: (cropId: string, gardenId: string, force?: boolean) => Promise<boolean>;
   /**
    * Load a crop from local storage first, then fallback to remote crop-sync fetch
    * when it does not exist locally. Returns true when a crop is resolved.
@@ -116,11 +140,16 @@ export interface CropContextType {
   ) => void;
   /**
    * Apply patches to multiple books atomically in a single render cycle.
-   * All matched books are marked dirty so they are saved by the next autosave.
+   * Matched books are marked dirty (saved by the next autosave) unless the
+   * entry sets `skipDirty: true` (session-only fields such as loading flags).
    * Use this instead of looping `updateBookByUniqueId` to avoid incremental re-renders.
    */
   bulkUpdateBooks: (
-    updates: { uniqueId: string; patch: Partial<Book> }[],
+    updates: {
+      uniqueId: string;
+      patch: Partial<Book>;
+      skipDirty?: boolean;
+    }[],
   ) => void;
   /**
    * Set `includeProcessing` on a specific set of books.
@@ -147,8 +176,6 @@ export interface CropContextType {
     gardenId: string,
     options?: { allowEmpty?: boolean; preserveUserEdits?: boolean },
   ) => Promise<CropRefreshResult>;
-  /** IDs of crops with a refresh currently in flight. */
-  refreshingCropIds: string[];
   /** Push the loaded crop + dirty books to the remote database API. */
   syncToDatabase: () => Promise<void>;
   /**

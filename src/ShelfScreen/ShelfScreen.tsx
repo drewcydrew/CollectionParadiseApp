@@ -43,7 +43,7 @@ import {
   SimpleSearchResult,
 } from "./ShelfPanelTypes";
 import { useSettings } from "../context/EndpointSettings";
-import { useCrop } from "../context/crop/CropContext";
+import { useCropActions } from "../context/crop/CropContext";
 import { useGarden } from "../context/garden/GardenContext";
 import { useSaveCropPreferences } from "../context/SaveCropPreferencesContext";
 import SaveCropModal from "../components/SaveCropModal";
@@ -103,7 +103,7 @@ const pickResultIndex = (
 const ShelfScreen: React.FC<ShelfScreenProps> = () => {
   const { colours } = useTheme();
   const { serverlessUrl } = useSettings();
-  const { createAndLoadCrop } = useCrop();
+  const { createAndLoadCrop } = useCropActions();
   const { activeGardenId } = useGarden();
   const {
     openAfterSaving: openCropAfterSaving,

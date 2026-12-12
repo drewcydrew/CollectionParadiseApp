@@ -1,118 +1,118 @@
-import { useEffect, useRef, useCallback, useState } from "react";
+import { useEffect, useRef } from "react";
 
 interface UseAutosaveOptions {
+  /** Bumped on every edit; each bump restarts the debounce. */
+  changeVersion: number;
+  /** True while there is something to save. */
+  hasChanges: boolean;
   onSave: () => Promise<void>;
-  delay?: number; // Debounce delay in milliseconds
-  enabled?: boolean; // Whether autosave is enabled
+  /** Quiet period after the last edit before saving (ms). */
+  delay?: number;
+  /**
+   * Upper bound on how long edits can stay unsaved while the user keeps
+   * editing (ms). Without it a continuous stream of edits would never save.
+   */
+  maxWait?: number;
+  enabled?: boolean;
 }
 
-interface AutosaveStatus {
-  isSaving: boolean;
-  lastSaved: Date | null;
-  hasPendingChanges: boolean;
-}
+const isTransactionConflict = (error: any) =>
+  error?.message === "TRANSACTION_ACTIVE" ||
+  error?.message === "NESTED_TRANSACTION" ||
+  error?.message?.includes("transaction within a transaction");
 
-export const useAutosave = (
-  hasChanges: boolean,
-  options: UseAutosaveOptions
-): AutosaveStatus => {
-  const { onSave, delay = 2000, enabled = true } = options;
-  
-  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
-  
-  // Use state instead of refs so components re-render when these change
-  const [isSaving, setIsSaving] = useState(false);
-  const [lastSaved, setLastSaved] = useState<Date | null>(null);
-  const [hasPendingChanges, setHasPendingChanges] = useState(false);
-
-  // Keep a ref to isSaving so debouncedSave always reads the current value
-  // rather than the stale value captured in its useCallback closure.
+/**
+ * Trailing-debounce autosave.
+ *
+ * - Saves `delay` ms after the most recent edit (each `changeVersion` bump
+ *   restarts the timer), but never later than `maxWait` ms after the first
+ *   unsaved edit.
+ * - Never runs two saves at once. If edits land while a save is in flight,
+ *   another save is scheduled when it finishes.
+ * - Holds no React state, so it never re-renders the component that owns it.
+ */
+export const useAutosave = ({
+  changeVersion,
+  hasChanges,
+  onSave,
+  delay = 2000,
+  maxWait = 15000,
+  enabled = true,
+}: UseAutosaveOptions): void => {
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const firstPendingAtRef = useRef<number | null>(null);
   const isSavingRef = useRef(false);
-  const setIsSavingBoth = (value: boolean) => {
-    isSavingRef.current = value;
-    setIsSaving(value);
-  };
 
-  // Clear any existing timeout
-  const clearSaveTimeout = useCallback(() => {
+  // Latest values for use inside async callbacks.
+  const onSaveRef = useRef(onSave);
+  onSaveRef.current = onSave;
+  const versionRef = useRef(changeVersion);
+  versionRef.current = changeVersion;
+  const pendingRef = useRef(hasChanges && enabled);
+  pendingRef.current = hasChanges && enabled;
+
+  const clearTimer = () => {
     if (timeoutRef.current) {
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
     }
-  }, []);
+  };
 
-  // Debounced save function
-  const debouncedSave = useCallback(async () => {
-    // Use the ref for the guard so we always read the live value, not a stale
-    // closure over the `isSaving` state variable.
-    if (isSavingRef.current || !enabled) return;
+  const scheduleRef = useRef<(wait: number) => void>(() => {});
+  scheduleRef.current = (wait: number) => {
+    clearTimer();
+    timeoutRef.current = setTimeout(() => {
+      timeoutRef.current = null;
+      void runSave();
+    }, Math.max(0, wait));
+  };
 
+  const runSave = async () => {
+    // A save is already running; its completion handler reschedules if the
+    // version moved on in the meantime.
+    if (isSavingRef.current || !pendingRef.current) return;
+
+    const versionAtStart = versionRef.current;
+    isSavingRef.current = true;
+    let failed = false;
     try {
-      setIsSavingBoth(true);
-      setHasPendingChanges(false);
-      
-      await onSave();
-      
-      setLastSaved(new Date());
+      await onSaveRef.current();
     } catch (error: any) {
-      // Silently handle transaction conflicts - these are expected during sync operations
-      const isTransactionConflict = 
-        error?.message === "TRANSACTION_ACTIVE" ||
-        error?.message === "NESTED_TRANSACTION" ||
-        error?.message?.includes("transaction within a transaction");
-      
-      if (isTransactionConflict) {
+      failed = true;
+      if (isTransactionConflict(error)) {
         console.log(
-          '[useAutosave] ⚠ Transaction conflict during autosave - will retry on next cycle',
+          "[useAutosave] ⚠ Transaction conflict during autosave - will retry on next cycle",
         );
-        // Keep pending changes flag true so next autosave cycle will retry
-        setHasPendingChanges(true);
       } else {
-        // Log other errors but still handle gracefully
-        console.error('[useAutosave] Autosave failed:', error);
-        // On failure, mark as having pending changes again
-        setHasPendingChanges(true);
+        console.error("[useAutosave] Autosave failed:", error);
       }
     } finally {
-      setIsSavingBoth(false);
+      isSavingRef.current = false;
+      firstPendingAtRef.current = null;
+      // Retry after a failure, or save again if edits arrived mid-save.
+      if (
+        pendingRef.current &&
+        (failed || versionRef.current !== versionAtStart)
+      ) {
+        firstPendingAtRef.current = Date.now();
+        scheduleRef.current(delay);
+      }
     }
-  }, [onSave, enabled]);
+  };
 
-  // Effect to handle changes and trigger debounced save
   useEffect(() => {
     if (!hasChanges || !enabled) {
-      clearSaveTimeout();
-      setHasPendingChanges(false);
+      clearTimer();
+      firstPendingAtRef.current = null;
       return;
     }
+    const now = Date.now();
+    if (firstPendingAtRef.current === null) firstPendingAtRef.current = now;
+    const untilMaxWait = maxWait - (now - firstPendingAtRef.current);
+    scheduleRef.current(Math.min(delay, untilMaxWait));
+    // Deliberately no cleanup here: re-running this effect reschedules via
+    // scheduleRef (which clears the old timer). Unmount cleanup is below.
+  }, [changeVersion, hasChanges, enabled, delay, maxWait]);
 
-    // Mark as having pending changes
-    setHasPendingChanges(true);
-    
-    // Clear any existing timeout
-    clearSaveTimeout();
-
-    // Set new timeout for debounced save
-    timeoutRef.current = setTimeout(() => {
-      debouncedSave();
-    }, delay);
-
-    // Cleanup function
-    return () => {
-      clearSaveTimeout();
-    };
-  }, [hasChanges, delay, enabled, clearSaveTimeout, debouncedSave]);
-
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      clearSaveTimeout();
-    };
-  }, [clearSaveTimeout]);
-
-  return {
-    isSaving,
-    lastSaved,
-    hasPendingChanges,
-  };
+  useEffect(() => clearTimer, []);
 };

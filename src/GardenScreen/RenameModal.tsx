@@ -18,7 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { lightColours } from "../styles/colours";
 import { useTheme } from "../context/ThemeContext";
 import { useGarden } from "../context/garden/GardenContext";
-import { useCrop } from "../context/crop/CropContext";
+import { useCropActions } from "../context/crop/CropContext";
 import {
   CROP_TYPE_OPTIONS,
   DEFAULT_CROP_TYPE,
@@ -45,7 +45,7 @@ const RenameModal: React.FC<RenameModalProps> = ({
   const themedStyles = styles(colours);
 
   const { activeCropIndex } = useGarden();
-  const { updateCropMetaById } = useCrop();
+  const { updateCropMetaById } = useCropActions();
   const [nameInputValue, setNameInputValue] = useState("");
   const [selectedType, setSelectedType] = useState(DEFAULT_CROP_TYPE);
   const [showTypeDropdown, setShowTypeDropdown] = useState(false);
