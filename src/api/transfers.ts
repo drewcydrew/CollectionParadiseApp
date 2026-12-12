@@ -319,9 +319,14 @@ export const fetchTransferStatistics = async (
   itemType?: string, // Item type filter
   excludedLibraries?: string | string[],
   excludedPreviousLibraries?: string | string[],
+  geography?: string, // geography filter (comma-separated codes)
 ): Promise<WeedingRangeResponse> => {
   // Build the API request URL with query parameters - NOW USES passed serverlessUrl
   let url = `${serverlessUrl}/allstatistics?`;
+
+  if (geography && geography.trim().length > 0) {
+    url += `geography=${encodeURIComponent(geography.trim())}&`;
+  }
   
   // Add library code parameter if provided and not ALL_LIBRARIES
   if (libraryCode && libraryCode !== "ALL_LIBRARIES") {

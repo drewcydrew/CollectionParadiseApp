@@ -10,7 +10,7 @@ import {
   fetchLibraryCodes,
   fetchCollectionCodesWithGroups,
   fetchBisacCodes,
-  fetchItemTypes,
+  fetchItemTypeCounts,
   fetchItemsCount,
   fetchTransactionLocationCodes,
 } from "../api/libraryCollectionStats";
@@ -754,45 +754,20 @@ const LibraryCollectionSelector = ({
   // Load item types when item type filter is enabled or library/collection changes
   useEffect(() => {
     if (!showItemTypeFilter || !serverlessUrl) return;
+    const controller = new AbortController();
 
     const loadItemTypes = async () => {
       try {
         setItemTypeLoading(true);
 
-        const validLibraryForItemType = Array.isArray(libraryCode)
-          ? libraryCode.filter(
-              (code) =>
-                code !== "ALL_LIBRARIES" &&
-                code !== "" &&
-                !code.startsWith("GROUP_"),
-            )
-          : libraryCode === "ALL_LIBRARIES" ||
-              (typeof libraryCode === "string" &&
-                libraryCode.startsWith("GROUP_"))
-            ? []
-            : libraryCode
-              ? [libraryCode]
-              : [];
-
-        let collectionForItemType: string[] | undefined;
-        let collectionGroupForItemType: string[] | undefined;
-        {
-          const { collections, groups } =
-            partitionCollectionSelection(collectionCode);
-          collectionForItemType =
-            collections.length > 0 ? collections : undefined;
-          collectionGroupForItemType = groups.length > 0 ? groups : undefined;
-        }
-
-        const types = await fetchItemTypes(
+        // Count item types under every other filter selection so the
+        // numbers line up with the panel's total items.
+        const types = await fetchItemTypeCounts(
           serverlessUrl,
-          validLibraryForItemType.length > 0
-            ? validLibraryForItemType
-            : undefined,
-          collectionForItemType,
-          true,
-          collectionGroupForItemType,
+          buildSelectionCountParams(),
+          controller.signal,
         );
+        if (controller.signal.aborted) return;
 
         setItemTypeOptions([
           { label: "All Item Types", value: "ALL_ITEM_TYPES" },
@@ -803,14 +778,27 @@ const LibraryCollectionSelector = ({
           })),
         ]);
       } catch (error) {
+        if (controller.signal.aborted) return;
         console.error("Error fetching item types:", error);
       } finally {
-        setItemTypeLoading(false);
+        if (!controller.signal.aborted) setItemTypeLoading(false);
       }
     };
 
     loadItemTypes();
-  }, [libraryCode, collectionCode, serverlessUrl, showItemTypeFilter]);
+    return () => controller.abort();
+  }, [
+    libraryCode,
+    collectionCode,
+    bisacCode,
+    geoCode,
+    selectedDei,
+    notAvailableAt,
+    neverBorrowedAt,
+    isLibraryCollectionBypassed,
+    serverlessUrl,
+    showItemTypeFilter,
+  ]);
 
   // Sync local picker state when the controlled itemTypeCode prop changes
   useEffect(() => {
@@ -925,6 +913,111 @@ const LibraryCollectionSelector = ({
     notAvailableAt.length > 0 ||
     neverBorrowedAt.length > 0;
 
+  // Shared filter params for the panel total and the item type counts
+  const buildSelectionCountParams = (): any => {
+    const params: any = {};
+
+    // Handle library codes - support both single and multiple
+    if (Array.isArray(libraryCode)) {
+      const validLibraryCodes = libraryCode
+        .filter((code) => code !== "ALL_LIBRARIES" && code !== "")
+        .flatMap((code) =>
+          code.startsWith("GROUP_")
+            ? getLibrariesInGroup(
+                code.replace("GROUP_", "").replace(/_/g, " "),
+              )
+            : [code],
+        );
+      if (validLibraryCodes.length > 0) {
+        params.libraryCodes = validLibraryCodes;
+      }
+    } else if (libraryCode !== "ALL_LIBRARIES") {
+      params.libraryCode = libraryCode;
+    }
+
+    // UPDATED: Handle collection codes - split into explicit codes vs fixed groups
+    {
+      const { collections, groups } =
+        partitionCollectionSelection(collectionCode);
+      if (collections.length > 0) {
+        params.collectionCodes = collections;
+      }
+      if (groups.length > 0) {
+        params.collectionGroups = groups;
+      }
+    }
+
+    // Add BISAC filter - support both single and multiple codes
+    if (Array.isArray(bisacCode)) {
+      const validBisac = bisacCode.filter(
+        (c) => c !== "ALL_BISAC" && c !== "",
+      );
+      if (validBisac.length > 0) {
+        params.bisacCodes = validBisac;
+      }
+    } else if (bisacCode && bisacCode !== "ALL_BISAC") {
+      params.bisacCodes = [bisacCode];
+    }
+
+    // Add geography filter - support both single and multiple codes
+    if (Array.isArray(geoCode)) {
+      const validGeo = geoCode.filter((c) => c !== "ALL_GEO" && c !== "");
+      if (validGeo.length > 0) {
+        params.geographyCodes = validGeo;
+      }
+    } else if (geoCode && geoCode !== "ALL_GEO") {
+      params.geographyCodes = [geoCode];
+    }
+
+    // Add DEI filter
+    if (Array.isArray(selectedDei)) {
+      const validDei = selectedDei.filter(
+        (c) => c !== "ALL_DEI" && c !== "",
+      );
+      if (validDei.length > 0) {
+        params.deiCodes = validDei;
+      }
+    } else if (selectedDei && selectedDei !== "ALL_DEI") {
+      params.deiCodes = [selectedDei];
+    }
+
+    // Add item type filter
+    if (Array.isArray(selectedItemType)) {
+      const validItemTypes = selectedItemType.filter(
+        (c) => c !== "ALL_ITEM_TYPES" && c !== "",
+      );
+      if (validItemTypes.length > 0) {
+        params.itemTypeCodes = validItemTypes;
+      }
+    } else if (selectedItemType && selectedItemType !== "ALL_ITEM_TYPES") {
+      params.itemTypeCodes = [selectedItemType];
+    }
+
+    if (!isLibraryCollectionBypassed) {
+      const excludedAvailabilityLocations = [...new Set(
+        notAvailableAt
+          .flatMap((value) => String(value ?? "").split(","))
+          .map((value) => value.trim())
+          .filter((value) => value && value !== "NONE"),
+      )];
+      const excludedPreviousLocations = [...new Set(
+        neverBorrowedAt
+          .flatMap((value) => String(value ?? "").split(","))
+          .map((value) => value.trim())
+          .filter((value) => value && value !== "NONE"),
+      )];
+
+      if (excludedAvailabilityLocations.length > 0) {
+        params.excludedLibraries = excludedAvailabilityLocations;
+      }
+      if (excludedPreviousLocations.length > 0) {
+        params.excludedPreviousLibraries = excludedPreviousLocations;
+      }
+    }
+
+    return params;
+  };
+
   // Fetch item counts when selection changes - NOW USES CONTEXT
   useEffect(() => {
     if (
@@ -939,105 +1032,7 @@ const LibraryCollectionSelector = ({
     const fetchCount = async () => {
       try {
         setCountLoading(true);
-        const params: any = {};
-
-        // Handle library codes - support both single and multiple
-        if (Array.isArray(libraryCode)) {
-          const validLibraryCodes = libraryCode
-            .filter((code) => code !== "ALL_LIBRARIES" && code !== "")
-            .flatMap((code) =>
-              code.startsWith("GROUP_")
-                ? getLibrariesInGroup(
-                    code.replace("GROUP_", "").replace(/_/g, " "),
-                  )
-                : [code],
-            );
-          if (validLibraryCodes.length > 0) {
-            params.libraryCodes = validLibraryCodes;
-          }
-        } else if (libraryCode !== "ALL_LIBRARIES") {
-          params.libraryCode = libraryCode;
-        }
-
-        // UPDATED: Handle collection codes - split into explicit codes vs fixed groups
-        {
-          const { collections, groups } =
-            partitionCollectionSelection(collectionCode);
-          if (collections.length > 0) {
-            params.collectionCodes = collections;
-          }
-          if (groups.length > 0) {
-            params.collectionGroups = groups;
-          }
-        }
-
-        // Add BISAC filter - support both single and multiple codes
-        if (Array.isArray(bisacCode)) {
-          const validBisac = bisacCode.filter(
-            (c) => c !== "ALL_BISAC" && c !== "",
-          );
-          if (validBisac.length > 0) {
-            params.bisacCodes = validBisac;
-          }
-        } else if (bisacCode && bisacCode !== "ALL_BISAC") {
-          params.bisacCodes = [bisacCode];
-        }
-
-        // Add geography filter - support both single and multiple codes
-        if (Array.isArray(geoCode)) {
-          const validGeo = geoCode.filter((c) => c !== "ALL_GEO" && c !== "");
-          if (validGeo.length > 0) {
-            params.geographyCodes = validGeo;
-          }
-        } else if (geoCode && geoCode !== "ALL_GEO") {
-          params.geographyCodes = [geoCode];
-        }
-
-        // Add DEI filter
-        if (Array.isArray(selectedDei)) {
-          const validDei = selectedDei.filter(
-            (c) => c !== "ALL_DEI" && c !== "",
-          );
-          if (validDei.length > 0) {
-            params.deiCodes = validDei;
-          }
-        } else if (selectedDei && selectedDei !== "ALL_DEI") {
-          params.deiCodes = [selectedDei];
-        }
-
-        // Add item type filter
-        if (Array.isArray(selectedItemType)) {
-          const validItemTypes = selectedItemType.filter(
-            (c) => c !== "ALL_ITEM_TYPES" && c !== "",
-          );
-          if (validItemTypes.length > 0) {
-            params.itemTypeCodes = validItemTypes;
-          }
-        } else if (selectedItemType && selectedItemType !== "ALL_ITEM_TYPES") {
-          params.itemTypeCodes = [selectedItemType];
-        }
-
-        if (!isLibraryCollectionBypassed) {
-          const excludedAvailabilityLocations = [...new Set(
-            notAvailableAt
-              .flatMap((value) => String(value ?? "").split(","))
-              .map((value) => value.trim())
-              .filter((value) => value && value !== "NONE"),
-          )];
-          const excludedPreviousLocations = [...new Set(
-            neverBorrowedAt
-              .flatMap((value) => String(value ?? "").split(","))
-              .map((value) => value.trim())
-              .filter((value) => value && value !== "NONE"),
-          )];
-
-          if (excludedAvailabilityLocations.length > 0) {
-            params.excludedLibraries = excludedAvailabilityLocations;
-          }
-          if (excludedPreviousLocations.length > 0) {
-            params.excludedPreviousLibraries = excludedPreviousLocations;
-          }
-        }
+        const params = buildSelectionCountParams();
 
         // Pass serverlessUrl from context to API function
         const countResponse = await fetchItemsCount(serverlessUrl, params);
@@ -1171,6 +1166,25 @@ const LibraryCollectionSelector = ({
       }
     } else if (selectedItemType && selectedItemType !== "ALL_ITEM_TYPES") {
       filters.push(`Type: ${selectedItemType}`);
+    }
+
+    // Add "Not available at" / "Never borrowed at" exclusions
+    if (showExcludedLibrariesFilter) {
+      const describeLocations = (prefix: string, values: string[]) => {
+        const locations = [...new Set(
+          values
+            .flatMap((value) => String(value ?? "").split(","))
+            .map((value) => value.trim())
+            .filter((value) => value && value !== "NONE"),
+        )];
+        if (locations.length === 1) {
+          filters.push(`${prefix}: ${locations[0]}`);
+        } else if (locations.length > 1) {
+          filters.push(`${prefix}: ${locations.length} locations`);
+        }
+      };
+      describeLocations("Not available at", notAvailableAt);
+      describeLocations("Never borrowed at", neverBorrowedAt);
     }
 
     return filters.length > 0 ? filters.join(", ") : "";

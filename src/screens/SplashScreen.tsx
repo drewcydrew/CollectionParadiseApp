@@ -42,7 +42,13 @@ const SplashScreen = () => {
   const shovelIconSize = isCompactWeb ? 24 : 30;
 
   const navigateToTab = (
-    tabName: "Garden" | "Cultivate" | "Harvest" | "Analysis" | "Targets",
+    tabName:
+      | "Garden"
+      | "Cultivate"
+      | "Harvest"
+      | "Analysis"
+      | "Targets"
+      | "TransferTargets",
   ) => {
     navigation.navigate("MainTabs", { screen: tabName } as any);
   };
@@ -283,6 +289,55 @@ const SplashScreen = () => {
                     ]}
                   >
                     Create and manage collection targets
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+
+            <View
+              style={[
+                themedStyles.navButtonWrapper,
+                isWeb
+                  ? themedStyles.webNavButtonWrapper
+                  : themedStyles.nativeNavButtonWrapper,
+              ]}
+            >
+              <TouchableOpacity
+                style={[
+                  themedStyles.navButton,
+                  themedStyles.targetsButton,
+                  isWeb
+                    ? themedStyles.webNavButton
+                    : themedStyles.nativeNavButton,
+                  isCompactWeb && themedStyles.webNavButtonCompact,
+                ]}
+                onPress={() => navigateToTab("TransferTargets")}
+              >
+                <View style={themedStyles.accentBarCoral} />
+                <Ionicons
+                  name="swap-horizontal-outline"
+                  size={cardIconSize}
+                  color={tintedCardTextColor}
+                  style={themedStyles.buttonIcon}
+                />
+                <View style={themedStyles.buttonTextContainer}>
+                  <Text
+                    style={[
+                      themedStyles.buttonTitle,
+                      isCompactWeb && themedStyles.buttonTitleCompact,
+                      { color: tintedCardTextColor },
+                    ]}
+                  >
+                    Transfers
+                  </Text>
+                  <Text
+                    style={[
+                      themedStyles.buttonDescription,
+                      isCompactWeb && themedStyles.buttonDescriptionCompact,
+                      { color: tintedCardSubTextColor },
+                    ]}
+                  >
+                    See where transfer candidates sit and save them as crops
                   </Text>
                 </View>
               </TouchableOpacity>

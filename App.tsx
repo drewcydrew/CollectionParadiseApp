@@ -42,6 +42,7 @@ import { ThemeProvider, useTheme } from "./src/context/ThemeContext";
 import SplashScreen from "./src/screens/SplashScreen";
 import AnalyzeScreen from "./src/AnalyzeScreen/AnalyzeScreen";
 import AnalysisTargetsScreen from "./src/AnalysisTargetsScreen/AnalysisTargetsScreen";
+import TransferTargetsScreen from "./src/TransferTargetsScreen/TransferTargetsScreen";
 import BookClubsScreen from "./src/BookClubsScreen/BookClubsScreen";
 import SocialTileScreen from "./src/SocialTileScreen/SocialTileScreen";
 import ExportScreen from "./src/ExportScreen.tsx/ExportScreen";
@@ -118,6 +119,7 @@ const linking: LinkingOptions<RootStackParamList> = {
           Garden: "Garden",
           Analysis: "Analysis",
           Targets: "Targets",
+          TransferTargets: "TransferTargets",
           Shelf: "Shelf",
           Acquisition: "Acquisition",
         },
@@ -467,6 +469,9 @@ function TabNavigator() {
               case "Targets":
                 iconName = "flag-outline";
                 break;
+              case "TransferTargets":
+                iconName = "swap-horizontal-outline";
+                break;
               case "Harvest":
                 iconName = "basket-outline";
                 break;
@@ -765,6 +770,20 @@ function TabNavigator() {
             ),
             tabBarIcon: ({ color, size }) => (
               <Ionicons name="flag-outline" size={size} color={color} />
+            ),
+          }}
+        />
+
+        <Tab.Screen
+          name="TransferTargets"
+          component={TransferTargetsScreen}
+          options={{
+            tabBarLabel: "Transfers",
+            headerTitle: () => (
+              <TabHeaderTitle title="Transfers" subtitle="Transfer targets" />
+            ),
+            tabBarIcon: ({ color, size }) => (
+              <Ionicons name="swap-horizontal-outline" size={size} color={color} />
             ),
           }}
         />

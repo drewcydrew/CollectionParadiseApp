@@ -46,6 +46,10 @@ interface AnalyzeDefaults {
   deiCode?: string | string[];
   itemTypeCode?: string | string[];
   excludedLibraries?: string | string[];
+  /** Library codes: leave out titles with any copy available at these libraries. */
+  notAvailableAt?: string[];
+  /** Transaction locations: leave out titles ever borrowed at these locations. */
+  neverBorrowedAt?: string[];
 }
 
 // NEW: Add analysis panel preferences interface
@@ -91,6 +95,8 @@ interface SearchPreferencesContextType {
   // Analyze-specific functions
   getAnalyzeDefaults: () => AnalyzeDefaults;
   saveAnalyzeDefaults: (defaults: AnalyzeDefaults) => void;
+  /** Merges fields into the analyze defaults; safe to call several times in a row. */
+  patchAnalyzeDefaults: (patch: Partial<AnalyzeDefaults>) => void;
 
   // NEW: Add analysis panel preference method types
   getAnalysisPanelPreferences: () => AnalysisPanelPreferences;
@@ -151,6 +157,8 @@ export const SearchPreferencesProvider = ({
         deiCode: ["ALL_DEI"],
         itemTypeCode: ["ALL_ITEM_TYPES"],
         excludedLibraries: ["NONE"],
+        notAvailableAt: [],
+        neverBorrowedAt: [],
       },
     });
 
@@ -286,6 +294,16 @@ export const SearchPreferencesProvider = ({
     saveDefaultFilterSettings("analyze", defaults);
   };
 
+  const patchAnalyzeDefaults = (patch: Partial<AnalyzeDefaults>) => {
+    setDefaultFilterSettings((previous) => {
+      const updated = { ...previous, analyze: { ...previous.analyze, ...patch } };
+      AsyncStorage.setItem("filterDefaultsDev", JSON.stringify(updated)).catch(
+        (err) => console.error("Error saving filter defaults:", err),
+      );
+      return updated;
+    });
+  };
+
   // NEW: Save analysis panel preferences function
   const saveAnalysisPanelPreferences = async (
     prefs: AnalysisPanelPreferences,
@@ -335,6 +353,7 @@ export const SearchPreferencesProvider = ({
     saveDefaultFilterSettings,
     getAnalyzeDefaults,
     saveAnalyzeDefaults,
+    patchAnalyzeDefaults,
     // NEW: Add analysis panel preference methods
     getAnalysisPanelPreferences,
     saveAnalysisPanelPreferences,

@@ -554,7 +554,7 @@ interface ItemsCountResponse {
  * @returns {Promise<ItemsCountResponse>} A promise that resolves to an object with total, onLoan, and available counts
  * @throws Will throw an error if the request fails
  */
-export const fetchItemsCount = async (serverlessUrl: string, params?: CountParams & { 
+export type ItemsCountParams = CountParams & { 
   collectionCodes?: string[];
   libraryCodes?: string[]; // NEW: Add support for multiple library codes
   author?: string;
@@ -590,7 +590,10 @@ export const fetchItemsCount = async (serverlessUrl: string, params?: CountParam
   excludedPreviousLibraries?: string[]; // Excluded transaction-history locations
   // NEW: Add doa parameter
   doa?: boolean;
-}): Promise<ItemsCountResponse> => {
+};
+
+/** Builds the /count URL (shared by fetchItemsCount and fetchItemTypeCounts). */
+const buildItemsCountUrl = (serverlessUrl: string, params?: ItemsCountParams, extraParams: string[] = []): string => {
   // Build the API request URL with optional query parameters
   let url = `${serverlessUrl}/count`;
   
@@ -821,11 +824,19 @@ export const fetchItemsCount = async (serverlessUrl: string, params?: CountParam
       queryParams.push(`doa=true`);
     }
     
+    queryParams.push(...extraParams);
     if (queryParams.length > 0) {
       url += `?${queryParams.join('&')}`;
     }
+  } else if (extraParams.length > 0) {
+    url += `?${extraParams.join('&')}`;
   }
 
+  return url;
+};
+
+export const fetchItemsCount = async (serverlessUrl: string, params?: ItemsCountParams): Promise<ItemsCountResponse> => {
+  const url = buildItemsCountUrl(serverlessUrl, params);
   console.log('Fetching items count with URL:', url);
   
   // Make the API request
@@ -845,4 +856,31 @@ export const fetchItemsCount = async (serverlessUrl: string, params?: CountParam
     onLoan: typeof data.onLoan === 'number' ? data.onLoan : 0,
     available: typeof data.available === 'number' ? data.available : 0
   };
+};
+/**
+ * Fetches per-item-type counts under the same filters as fetchItemsCount
+ * (any item type selection is ignored so every type keeps a count).
+ */
+export const fetchItemTypeCounts = async (
+  serverlessUrl: string,
+  params?: ItemsCountParams,
+  signal?: AbortSignal,
+): Promise<ItemTypeOption[]> => {
+  const { itemTypeCodes: _ignored, ...rest } = params ?? {};
+  const url = buildItemsCountUrl(serverlessUrl, rest, ["groupBy=itemType"]);
+  const response = await fetch(url, { signal });
+  await handleApiError(response);
+  const data = await response.json();
+  if (data && typeof data === "object" && data.error) {
+    throw new Error(data.error);
+  }
+  const rows: unknown[] = Array.isArray(data?.itemTypes) ? data.itemTypes : [];
+  return rows.flatMap((entry) => {
+    if (!Array.isArray(entry) || entry.length < 2) return [];
+    const value = String(entry[0] ?? "").trim();
+    const count = Number(entry[1] ?? 0);
+    if (!value) return [];
+    const safeCount = Number.isFinite(count) ? count : 0;
+    return [{ label: `${value} (${safeCount})`, value, count: safeCount }];
+  });
 };

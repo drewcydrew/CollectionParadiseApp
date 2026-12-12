@@ -1510,6 +1510,7 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
           bisac={bisac} // BISAC filter
           dei={dei} // DEI filter
           itemType={itemType}
+          geography={geography}
           statusType={transferStatusType}
           onStatusTypeChange={onTransferStatusTypeChange ?? (() => {})}
           onStatusFilterEnabledChange={onTransferStatusFilterEnabledChange}

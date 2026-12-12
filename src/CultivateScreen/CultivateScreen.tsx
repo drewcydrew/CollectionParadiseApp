@@ -100,6 +100,8 @@ interface CultivateScreenProps {
   route: RouteProp<TabParamList, "Cultivate">;
 }
 
+const EMPTY_LOCATIONS: string[] = [];
+
 const CultivateScreen: React.FC<CultivateScreenProps> = ({
   navigation,
   route,
@@ -182,6 +184,7 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
     setCurrentMode,
     getAnalyzeDefaults,
     saveAnalyzeDefaults,
+    patchAnalyzeDefaults,
     isPreferencesReady,
   } = usePreferences();
 
@@ -310,8 +313,19 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
   const [subject, setSubject] = useState(
     (analyzeDefaults as any)?.subject || "",
   ); // NEW: Add subject state with safe access
-  const [notAvailableAt, setNotAvailableAt] = useState<string[]>([]);
-  const [neverBorrowedAt, setNeverBorrowedAt] = useState<string[]>([]);
+  // Shared with other filter-enabled screens (e.g. TransferTargets) through the analyze defaults.
+  const notAvailableAt = useMemo(
+    () => analyzeDefaults?.notAvailableAt ?? EMPTY_LOCATIONS,
+    [analyzeDefaults?.notAvailableAt],
+  );
+  const neverBorrowedAt = useMemo(
+    () => analyzeDefaults?.neverBorrowedAt ?? EMPTY_LOCATIONS,
+    [analyzeDefaults?.neverBorrowedAt],
+  );
+  const setNotAvailableAt = (codes: string[]) =>
+    patchAnalyzeDefaults({ notAvailableAt: codes });
+  const setNeverBorrowedAt = (codes: string[]) =>
+    patchAnalyzeDefaults({ neverBorrowedAt: codes });
 
   // NEW: Add bypass state
   const [isBypassed, setIsBypassed] = useState(false);
@@ -615,8 +629,7 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
   const handleResetSearch = () => {
     // Reset to default settings
     handleResetToDefaults();
-    setNotAvailableAt([]);
-    setNeverBorrowedAt([]);
+    patchAnalyzeDefaults({ notAvailableAt: [], neverBorrowedAt: [] });
 
     // Clear error state
     setError(null);

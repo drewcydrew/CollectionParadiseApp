@@ -11,12 +11,18 @@ interface CultivateSettingsProps {
   setModalVisible?: (visible: boolean) => void;
   // Add option to hide floating button
   showFloatingButton?: boolean;
+  /** Heading of the dialog. Defaults to "Cultivate Settings". */
+  title?: string;
+  /** Line under the heading. */
+  subtitle?: string;
 }
 
 const CultivateSettings: React.FC<CultivateSettingsProps> = ({
   modalVisible: externalModalVisible,
   setModalVisible: externalSetModalVisible,
   showFloatingButton = true,
+  title = "Cultivate Settings",
+  subtitle = "Manage Cultivate filters, panel expansion, and slider indicators.",
 }) => {
   // Internal state for modal visibility when not controlled externally
   const [internalModalVisible, setInternalModalVisible] =
@@ -74,7 +80,7 @@ const CultivateSettings: React.FC<CultivateSettingsProps> = ({
         <SafeAreaView style={themedStyles.centeredView}>
           <View style={themedStyles.modalView}>
             <View style={themedStyles.modalHeader}>
-              <Text style={themedStyles.modalTitle}>Cultivate Settings</Text>
+              <Text style={themedStyles.modalTitle}>{title}</Text>
               <IconButton
                 icon="close"
                 accessibilityLabel="Close cultivation settings"
@@ -85,9 +91,7 @@ const CultivateSettings: React.FC<CultivateSettingsProps> = ({
               />
             </View>
 
-            <Text style={themedStyles.modalSubtitle}>
-              Manage Cultivate filters, panel expansion, and slider indicators.
-            </Text>
+            <Text style={themedStyles.modalSubtitle}>{subtitle}</Text>
 
             <View style={themedStyles.card}>
               <View style={themedStyles.toggleRow}>

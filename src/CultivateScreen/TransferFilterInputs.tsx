@@ -69,6 +69,7 @@ interface TransferFilterInputsProps {
   bisac?: string; // BISAC category filter
   dei?: string; // DEI category filter
   itemType?: string; // Item type filter
+  geography?: string; // Geography filter (comma-separated codes)
   // Item status filter (mirrors Find mode)
   statusType?: FindStatusType | FindStatusType[];
   onStatusTypeChange?: (type: FindStatusType | FindStatusType[]) => void;
@@ -113,6 +114,7 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
   bisac, // BISAC category filter
   dei, // DEI category filter
   itemType,
+  geography,
   // Item status filter
   statusType,
   onStatusTypeChange,
@@ -286,6 +288,7 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
       bisac: bisac?.trim() || undefined, // BISAC category filter
       dei: dei?.trim() || undefined, // DEI category filter
       itemType: itemType?.trim() || undefined,
+      geography: geography?.trim() || undefined,
       excludedLibraries: [...new Set(excludedLibraryValues)],
       excludedPreviousLibraries: normalizeLocationCodes(neverBorrowedAt),
     };
@@ -332,6 +335,7 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
           baseParams.itemType,
           baseParams.excludedLibraries,
           baseParams.excludedPreviousLibraries,
+          baseParams.geography,
         );
 
         setAgeStats(stats);
@@ -361,6 +365,8 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
     bisac, // BISAC filter dependency
     statusType, // item status filter
     dei, // DEI filter dependency
+    itemType, // item type filter dependency
+    geography, // geography filter dependency
     isLibraryCollectionBypassed,
     isAuthorTitleBypassed,
     serverlessUrl, // Add serverlessUrl to dependencies
@@ -407,6 +413,7 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
           baseParams.itemType,
           baseParams.excludedLibraries,
           baseParams.excludedPreviousLibraries,
+          baseParams.geography,
         );
 
         setChargesStats(stats);
@@ -436,6 +443,8 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
     bisac, // BISAC filter dependency
     statusType, // item status filter
     dei, // DEI filter dependency
+    itemType, // item type filter dependency
+    geography, // geography filter dependency
     isLibraryCollectionBypassed,
     isAuthorTitleBypassed,
     serverlessUrl, // Add serverlessUrl to dependencies
@@ -482,6 +491,7 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
           baseParams.itemType,
           baseParams.excludedLibraries,
           baseParams.excludedPreviousLibraries,
+          baseParams.geography,
         );
 
         setInactivityStats(stats);
@@ -511,6 +521,8 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
     bisac, // BISAC filter dependency
     statusType, // item status filter
     dei, // DEI filter dependency
+    itemType, // item type filter dependency
+    geography, // geography filter dependency
     isLibraryCollectionBypassed,
     isAuthorTitleBypassed,
     serverlessUrl, // Add serverlessUrl to dependencies
@@ -561,6 +573,7 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
           baseParams.itemType,
           baseParams.excludedLibraries,
           baseParams.excludedPreviousLibraries,
+          baseParams.geography,
         );
 
         setMainStats(stats);
@@ -592,6 +605,8 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
     bisac, // BISAC filter dependency
     statusType, // item status filter
     dei, // DEI filter dependency
+    itemType, // item type filter dependency
+    geography, // geography filter dependency
     isLibraryCollectionBypassed,
     isAuthorTitleBypassed,
     serverlessUrl, // Add serverlessUrl to dependencies

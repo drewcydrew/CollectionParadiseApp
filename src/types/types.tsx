@@ -42,6 +42,7 @@ export type TabParamList = {
   Analysis: AnalyzeScreenParams | undefined;
   BookClubs: undefined;
   Targets: AnalysisTargetsScreenParams | undefined;
+  TransferTargets: undefined;
   Shelf: ShelfScreenParams | undefined;
   Acquisition: AcquisitionScreenParams | undefined;
   Harvest:
