@@ -158,6 +158,8 @@ export interface CropActionsContextType {
   setSelectionForBooks: (uniqueIds: string[] | null, selected: boolean) => void;
   /** Soft-delete books by their `_uniqueId` (sets deleted:true, isDirty:true). */
   markBooksDeleted: (uniqueIds: string[]) => void;
+  /** Undo a soft-delete by `_uniqueId` (sets deleted:false, isDirty:true). */
+  restoreDeletedBooks: (uniqueIds: string[]) => void;
 
   // Save control
   /** Bypass the autosave debounce and write dirty books to SQLite immediately. */

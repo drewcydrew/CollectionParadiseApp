@@ -652,6 +652,10 @@ export function CropProvider({ children }: { children: ReactNode }) {
     dispatch(cropActions.markDeleted(uniqueIds));
   }, []);
 
+  const restoreDeletedBooks = useCallback((uniqueIds: string[]) => {
+    dispatch(cropActions.restoreDeleted(uniqueIds));
+  }, []);
+
   const forceSave = useCallback(async () => {
     await _persist(true);
   }, [_persist]);
@@ -898,6 +902,7 @@ export function CropProvider({ children }: { children: ReactNode }) {
       bulkUpdateBooks,
       setSelectionForBooks,
       markBooksDeleted,
+      restoreDeletedBooks,
       forceSave,
       refreshCrop,
       markCropSynced,
@@ -922,6 +927,7 @@ export function CropProvider({ children }: { children: ReactNode }) {
       bulkUpdateBooks,
       setSelectionForBooks,
       markBooksDeleted,
+      restoreDeletedBooks,
       forceSave,
       refreshCrop,
       markCropSynced,

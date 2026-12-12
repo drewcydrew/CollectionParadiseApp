@@ -11,7 +11,8 @@ import { useTheme } from "../../context/ThemeContext";
 import { useCropState } from "../../context/crop/CropContext";
 import { lightColours } from "../../styles/colours";
 import { Book } from "../../types/types";
-import type { ViewMode } from "./ViewModeTabBar";
+import type { ViewMode } from "../hooks/useHarvestState";
+import SelectionMenu, { SelectionMenuItem, useMenuAnchor } from "./SelectionMenu";
 import Button, { IconButton } from "../../components/Button";
 import ButtonGroup from "../../components/ButtonGroup";
 import Chip from "../../components/Chip";
@@ -53,25 +54,9 @@ interface HarvestHeaderProps {
   setSortBy?: (sortBy: SortOption) => void;
   sortDirection?: SortDirection;
   setSortDirection?: (direction: SortDirection) => void;
-  // Selection actions
-  onSelectVisible?: () => void;
-  onDeselectVisible?: () => void;
-  allVisibleSelected?: boolean;
-  onSelectAll?: () => void;
-  onDeselectAll?: () => void;
-  onDeleteSelected?: () => void;
-  onDeleteDuplicates?: () => void;
+  /** Items for the Select menu (shared with the selection bar's More menu). */
+  selectionMenuItems?: SelectionMenuItem[];
   selectedCount?: number;
-  selectedOtherCount?: number;
-  onGetMetadata?: () => void;
-  isLoadingMetadata?: boolean;
-  onGetCheckoutHistory?: () => void;
-  isLoadingCheckoutHistory?: boolean;
-  onGetTitleCheckoutHistory?: () => void;
-  isLoadingTitleCheckoutHistory?: boolean;
-  onGetAuthorCheckoutHistory?: () => void;
-  isLoadingAuthorCheckoutHistory?: boolean;
-  onCreateCrop?: () => void;
   isExpanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   showSelectedItems?: boolean;
@@ -144,24 +129,8 @@ const HarvestHeader: React.FC<HarvestHeaderProps> = ({
   setSortBy = () => {},
   sortDirection = "desc",
   setSortDirection = () => {},
-  onSelectVisible,
-  onDeselectVisible,
-  allVisibleSelected = false,
-  onSelectAll,
-  onDeselectAll,
-  onDeleteSelected,
-  onDeleteDuplicates,
+  selectionMenuItems = [],
   selectedCount = 0,
-  selectedOtherCount = 0,
-  onGetMetadata,
-  isLoadingMetadata = false,
-  onGetCheckoutHistory,
-  isLoadingCheckoutHistory = false,
-  onGetTitleCheckoutHistory,
-  isLoadingTitleCheckoutHistory = false,
-  onGetAuthorCheckoutHistory,
-  isLoadingAuthorCheckoutHistory = false,
-  onCreateCrop,
   isExpanded: externalIsExpanded,
   onExpandedChange,
   showSelectedItems = true,
@@ -190,6 +159,8 @@ const HarvestHeader: React.FC<HarvestHeaderProps> = ({
   // Read the full (unfiltered) book list from context — this does NOT change on
   // every filter interaction, so useMemos inside won't fire unnecessarily.
   const { localBooks: currentBooks } = useCropState();
+
+  const selectMenu = useMenuAnchor();
 
   const screenWidth = Dimensions.get("window").width;
   const isNarrowScreen = screenWidth < 400;
@@ -369,41 +340,6 @@ const HarvestHeader: React.FC<HarvestHeaderProps> = ({
     sortDirection,
   ]);
 
-  // Calculate duplicate count
-  const duplicateCount = useMemo(() => {
-    const selectedBooks = currentBooks.filter(
-      (book) => !book.deleted && book.includeProcessing === true,
-    );
-
-    if (selectedBooks.length === 0) return 0;
-
-    const uniqueBooks = new Map<string, boolean>();
-    let duplicates = 0;
-
-    selectedBooks.forEach((book) => {
-      const author = (book.Author || book.humeLibraryData?.catalog_author || "")
-        .trim()
-        .toLowerCase();
-      const title = (book.Title || book.humeLibraryData?.catalog_title || "")
-        .trim()
-        .toLowerCase();
-      const uniqueKey = `${author}|||${title}`;
-
-      if (uniqueBooks.has(uniqueKey)) {
-        duplicates++;
-      } else {
-        uniqueBooks.set(uniqueKey, true);
-      }
-    });
-
-    return duplicates;
-  }, [currentBooks]);
-
-  const isLoadingAnyCheckoutHistory =
-    isLoadingCheckoutHistory ||
-    isLoadingTitleCheckoutHistory ||
-    isLoadingAuthorCheckoutHistory;
-
   return (
     <View style={themedStyles.headerContainer}>
       <View style={themedStyles.headerRow}>
@@ -441,6 +377,19 @@ const HarvestHeader: React.FC<HarvestHeaderProps> = ({
                 }}
               />
             )}
+
+            {selectionMenuItems.length > 0 && (
+              <View ref={selectMenu.anchorRef} collapsable={false}>
+                <Button
+                  label={selectedCount > 0 ? `Select (${selectedCount})` : "Select"}
+                  icon="checkmark-done-outline"
+                  size="sm"
+                  variant="ghost"
+                  onPress={selectMenu.show}
+                  accessibilityLabel="Selection options"
+                />
+              </View>
+            )}
           </View>
 
           <ButtonGroup style={themedStyles.modeTabsRow}>
@@ -467,127 +416,14 @@ const HarvestHeader: React.FC<HarvestHeaderProps> = ({
               );
             })}
           </ButtonGroup>
+          <SelectionMenu
+            visible={selectMenu.open}
+            title="Selection"
+            items={selectionMenuItems}
+            anchor={selectMenu.anchor}
+            onClose={selectMenu.hide}
+          />
 
-          <View
-            style={[
-              themedStyles.buttonRow,
-              isNarrowScreen && themedStyles.buttonRowNarrow,
-            ]}
-          >
-            {onGetMetadata && selectedCount > 0 && (
-              <Button
-                label={
-                  isLoadingMetadata
-                    ? "Getting..."
-                    : `Get Metadata (${selectedCount})`
-                }
-                icon={isLoadingMetadata ? "sync" : "library-outline"}
-                variant="neutral"
-                size="sm"
-                loading={isLoadingMetadata}
-                fullWidth
-                style={[
-                  themedStyles.actionButton,
-                  isNarrowScreen && themedStyles.actionButtonNarrow,
-                ]}
-                onPress={onGetMetadata}
-                disabled={isLoadingMetadata}
-              />
-            )}
-
-            {onGetCheckoutHistory && selectedCount > 0 && (
-              <Button
-                label={
-                  isLoadingCheckoutHistory
-                    ? "Fetching..."
-                    : `Item History (${selectedCount})`
-                }
-                icon={isLoadingCheckoutHistory ? "sync" : "time-outline"}
-                variant="neutral"
-                size="sm"
-                loading={isLoadingCheckoutHistory}
-                fullWidth
-                style={[
-                  themedStyles.actionButton,
-                  isNarrowScreen && themedStyles.actionButtonNarrow,
-                ]}
-                onPress={onGetCheckoutHistory}
-                disabled={isLoadingAnyCheckoutHistory}
-              />
-            )}
-
-            {onGetTitleCheckoutHistory && selectedCount > 0 && (
-              <Button
-                label={
-                  isLoadingTitleCheckoutHistory
-                    ? "Fetching..."
-                    : `Title History (${selectedCount})`
-                }
-                icon={isLoadingTitleCheckoutHistory ? "sync" : "time-outline"}
-                variant="neutral"
-                size="sm"
-                loading={isLoadingTitleCheckoutHistory}
-                fullWidth
-                style={[
-                  themedStyles.actionButton,
-                  isNarrowScreen && themedStyles.actionButtonNarrow,
-                ]}
-                onPress={onGetTitleCheckoutHistory}
-                disabled={isLoadingAnyCheckoutHistory}
-              />
-            )}
-
-            {onGetAuthorCheckoutHistory && selectedCount > 0 && (
-              <Button
-                label={
-                  isLoadingAuthorCheckoutHistory
-                    ? "Fetching..."
-                    : `Author History (${selectedCount})`
-                }
-                icon={isLoadingAuthorCheckoutHistory ? "sync" : "time-outline"}
-                variant="neutral"
-                size="sm"
-                loading={isLoadingAuthorCheckoutHistory}
-                fullWidth
-                style={[
-                  themedStyles.actionButton,
-                  isNarrowScreen && themedStyles.actionButtonNarrow,
-                ]}
-                onPress={onGetAuthorCheckoutHistory}
-                disabled={isLoadingAnyCheckoutHistory}
-              />
-            )}
-
-            {onCreateCrop && selectedCount > 0 && (
-              <Button
-                label={`Create New (${selectedCount})`}
-                icon="add-circle-outline"
-                variant="neutral"
-                size="sm"
-                fullWidth
-                style={[
-                  themedStyles.actionButton,
-                  isNarrowScreen && themedStyles.actionButtonNarrow,
-                ]}
-                onPress={onCreateCrop}
-              />
-            )}
-
-            {selectedCount > 0 && onDeleteDuplicates && duplicateCount > 0 && (
-              <Button
-                label={`Remove Duplicates (${duplicateCount})`}
-                icon="copy-outline"
-                variant="destructive"
-                size="sm"
-                fullWidth
-                style={[
-                  themedStyles.actionButton,
-                  isNarrowScreen && themedStyles.actionButtonNarrow,
-                ]}
-                onPress={onDeleteDuplicates}
-              />
-            )}
-          </View>
         </View>
       </View>
     </View>
@@ -695,6 +531,8 @@ const styles = (colours: typeof lightColours) =>
     titleRow: {
       flexDirection: "row",
       alignItems: "center",
+      // Fixed so the row never changes height as its buttons come and go.
+      minHeight: 32,
     },
     chevron: {
       marginRight: 10,
@@ -715,7 +553,6 @@ const styles = (colours: typeof lightColours) =>
     modeTabsRow: {
       flexDirection: "row",
       alignItems: "center",
-      marginBottom: 8,
     },
     modeTab: {
       flex: 1,

@@ -20,6 +20,8 @@ export const CROP_ACTIONS = {
   SET_SELECTION: "SET_SELECTION",
   /** Soft-delete books by _uniqueId (sets deleted:true, isDirty:true). */
   MARK_DELETED: "MARK_DELETED",
+  /** Undo a soft-delete by _uniqueId (sets deleted:false, isDirty:true). */
+  RESTORE_DELETED: "RESTORE_DELETED",
   SET_HAS_CHANGES: "SET_HAS_CHANGES",
   SET_SAVING: "SET_SAVING",
   SET_SAVED: "SET_SAVED",
@@ -83,6 +85,7 @@ export type CropAction =
       payload: { uniqueIds: string[] | null; selected: boolean };
     }
   | { type: "MARK_DELETED"; payload: { uniqueIds: string[] } }
+  | { type: "RESTORE_DELETED"; payload: { uniqueIds: string[] } }
   | { type: "SET_HAS_CHANGES"; payload: boolean }
   | { type: "SET_SAVING"; payload: boolean }
   | {
@@ -313,6 +316,19 @@ export function cropReducer(state: CropState, action: CropAction): CropState {
       });
     }
 
+    case CROP_ACTIONS.RESTORE_DELETED: {
+      const idSet = new Set(action.payload.uniqueIds);
+      const now = new Date().toISOString();
+      const books = state.localBooks.map((b) => {
+        if (!idSet.has(b._uniqueId ?? "") || !b.deleted) return b;
+        return { ...b, deleted: false, isDirty: true, isSynced: false, lastEdited: now };
+      });
+      return markEdited(state, {
+        crop: touchCropMeta(state.crop, now),
+        localBooks: books,
+      });
+    }
+
     case CROP_ACTIONS.SET_HAS_CHANGES:
       return action.payload
         ? markEdited(state, {})
@@ -485,6 +501,10 @@ export const cropActions = {
   }),
   markDeleted: (uniqueIds: string[]): CropAction => ({
     type: "MARK_DELETED",
+    payload: { uniqueIds },
+  }),
+  restoreDeleted: (uniqueIds: string[]): CropAction => ({
+    type: "RESTORE_DELETED",
     payload: { uniqueIds },
   }),
   setHasChanges: (value: boolean): CropAction => ({

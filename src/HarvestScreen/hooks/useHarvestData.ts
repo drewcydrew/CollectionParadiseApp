@@ -28,7 +28,24 @@ export interface HarvestData {
   missingCount: number; // NEW: Count of books marked as "Missing"
   selectedOtherCount: number; // NEW: Count of selected books that are not Found or Missing
   noStatusCount: number; // NEW: Count of books with no selection status
+  /** Selected books that repeat an earlier selected book's author + title. */
+  duplicateCount: number;
+  /** Number of non-deleted books in the crop. */
+  activeCount: number;
+  /** True while at least one book is selected: taps toggle selection instead of opening the editor. */
+  selectionMode: boolean;
 }
+
+/** Author + title key used to detect duplicate books. */
+export const getDuplicateKey = (book: Book): string => {
+  const author = (book.Author || book.humeLibraryData?.catalog_author || "")
+    .trim()
+    .toLowerCase();
+  const title = (book.Title || book.humeLibraryData?.catalog_title || "")
+    .trim()
+    .toLowerCase();
+  return `${author}|||${title}`;
+};
 
 export const useHarvestData = (localBooks: Book[], state: HarvestState, crop?: any): HarvestData => {
   const { width, height } = useWindowDimensions();
@@ -556,19 +573,34 @@ export const useHarvestData = (localBooks: Book[], state: HarvestState, crop?: a
     let missing = 0;
     let selectedOther = 0;
     let noStatus = 0;
+    let duplicates = 0;
+    const seenSelectedKeys = new Set<string>();
     for (const book of localBooks) {
       if (book.deleted) continue;
       active++;
       const isSelected = book.includeProcessing === true;
       const isFound = book.status === "Found";
       const isMissing = book.status === "Missing";
-      if (isSelected) selected++;
+      if (isSelected) {
+        selected++;
+        const key = getDuplicateKey(book);
+        if (seenSelectedKeys.has(key)) duplicates++;
+        else seenSelectedKeys.add(key);
+      }
       if (isFound) found++;
       if (isMissing) missing++;
       if (isSelected && !isFound && !isMissing) selectedOther++;
       if (!isFound && !isMissing && !isSelected) noStatus++;
     }
-    return { selected, active, found, missing, selectedOther, noStatus };
+    return {
+      selected,
+      active,
+      found,
+      missing,
+      selectedOther,
+      noStatus,
+      duplicates,
+    };
   }, [localBooks]);
 
   const selectedCount = counts.selected;
@@ -600,5 +632,8 @@ export const useHarvestData = (localBooks: Book[], state: HarvestState, crop?: a
     missingCount,
     selectedOtherCount,
     noStatusCount,
+    duplicateCount: counts.duplicates,
+    activeCount: counts.active,
+    selectionMode: selectedCount > 0,
   };
 };

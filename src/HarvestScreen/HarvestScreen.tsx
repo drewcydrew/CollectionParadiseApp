@@ -22,6 +22,7 @@ import {
   UIManager,
   useWindowDimensions,
 } from "react-native";
+import type { GestureResponderEvent } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { useRoute, useNavigation } from "@react-navigation/native";
@@ -68,6 +69,9 @@ import CropCreateModal from "./components/CropCreateModal";
 import HarvestBarcodeScannerModal from "./components/HarvestBarcodeScannerModal";
 import ConfirmationModal from "./components/ConfirmationModal";
 import HarvestFloatingActionQueue from "./components/HarvestFloatingActionQueue";
+import HarvestSelectionBar from "./components/HarvestSelectionBar";
+import HarvestUndoToast from "./components/HarvestUndoToast";
+import type { SelectionMenuItem } from "./components/SelectionMenu";
 import { useGarden } from "../context/garden/GardenContext";
 import { SavedCropsStorage } from "../context/SavedCropsStorage";
 import { httpsCallable } from "firebase/functions";
@@ -78,6 +82,8 @@ import CropNotifyModal from "../GardenScreen/CropNotifyModal";
 import { NotifyRecipientUser } from "../types/types";
 import { useCropRefresh } from "../hooks/useCropRefresh";
 import { useStableCallback } from "../hooks/useStableCallback";
+
+const noop = () => {};
 
 type HarvestDevScreenRouteProp = RouteProp<RootStackParamList, "HarvestDev">;
 type HarvestTabRouteProp = RouteProp<TabParamList, "Harvest">;
@@ -369,6 +375,10 @@ const HarvestScreenDev: React.FC = () => {
 
   // Show the "scroll to top" button once the user passes 300px.
   const [showScrollToTop, setShowScrollToTop] = useState(false);
+  // Space the floating selection bar takes from the bottom (0 when hidden).
+  const [selectionBarHeight, setSelectionBarHeight] = useState(0);
+  // Anchor book for shift-click range selection on web.
+  const lastToggledIdRef = useRef<string | null>(null);
 
   // Create crop modal state
   const [createCropModalVisible, setCreateCropModalVisible] = useState(false);
@@ -1847,11 +1857,144 @@ const HarvestScreenDev: React.FC = () => {
   // every visible row re-render on any change.
   const onItemBookUpdate = useStableCallback(actions.handleBookUpdate);
   const onItemCheckboxChange = useStableCallback(actions.handleCheckboxChange);
-  const onItemSelectionToggle = useStableCallback((book: Book) => {
-    if (book._uniqueId) {
-      cropCtx.setSelectionForBooks([book._uniqueId], !book.includeProcessing);
-    }
+  const onItemSelectionToggle = useStableCallback(
+    (book: Book, event?: GestureResponderEvent) => {
+      const id = book._uniqueId;
+      if (!id) return;
+      // Web: shift-click selects every visible book from the last toggled one.
+      const nativeEvent = (event as any)?.nativeEvent;
+      const shiftKey =
+        Platform.OS === "web" &&
+        ((event as any)?.shiftKey || nativeEvent?.shiftKey);
+      const anchorId = lastToggledIdRef.current;
+      if (shiftKey && anchorId && anchorId !== id) {
+        const from = data.filteredBooks.findIndex(
+          (b) => b._uniqueId === anchorId,
+        );
+        const to = data.filteredBooks.findIndex((b) => b._uniqueId === id);
+        if (from >= 0 && to >= 0) {
+          actions.handleSelectRange(from, to);
+          lastToggledIdRef.current = id;
+          return;
+        }
+      }
+      cropCtx.setSelectionForBooks([id], !book.includeProcessing);
+      lastToggledIdRef.current = id;
+    },
+  );
+  // Gallery corner checkbox: same toggle, so it also sets the range anchor.
+  const onItemCheckboxToggle = useStableCallback((book: Book) => {
+    onItemSelectionToggle(book);
   });
+  // Tapping a book opens the editor, except while a selection exists:
+  // then taps add to / remove from the selection (photo-app style).
+  const onItemPress = useStableCallback(
+    (book: Book, event?: GestureResponderEvent) => {
+      if (data.selectionMode) {
+        onItemSelectionToggle(book, event);
+      } else {
+        handleOpenBookEditor(book);
+      }
+    },
+  );
+  // Long-press starts (or extends) a selection.
+  const onItemLongPress = useStableCallback((book: Book) => {
+    onItemSelectionToggle(book);
+  });
+
+  // Shared by the header's Select menu and the selection bar's More menu.
+  const selectionMenuItems = useMemo<SelectionMenuItem[]>(() => {
+    const visibleCount = data.filteredBooks.length;
+    const items: SelectionMenuItem[] = [
+      data.allVisibleSelected
+        ? {
+            key: "deselect-visible",
+            label: `Deselect visible (${visibleCount})`,
+            icon: "remove-circle-outline",
+            disabled: visibleCount === 0,
+            onPress: actions.handleDeselectVisible,
+          }
+        : {
+            key: "select-visible",
+            label: `Select visible (${visibleCount})`,
+            hint:
+              visibleCount !== data.activeCount
+                ? "Only the books your filters are showing"
+                : undefined,
+            icon: "checkbox-outline",
+            disabled: visibleCount === 0,
+            onPress: actions.handleSelectVisible,
+          },
+    ];
+    if (visibleCount !== data.activeCount) {
+      items.push({
+        key: "select-all",
+        label: `Select all in crop (${data.activeCount})`,
+        icon: "albums-outline",
+        disabled: data.activeCount === 0,
+        onPress: actions.handleSelectAll,
+      });
+    }
+    items.push(
+      {
+        key: "only-found",
+        label: `Select only Found (${data.foundCount})`,
+        icon: "checkmark-circle-outline",
+        disabled: data.foundCount === 0,
+        separatorBefore: true,
+        onPress: () => actions.handleSelectOnlyStatus("Found"),
+      },
+      {
+        key: "only-missing",
+        label: `Select only Missing (${data.missingCount})`,
+        icon: "close-circle-outline",
+        disabled: data.missingCount === 0,
+        onPress: () => actions.handleSelectOnlyStatus("Missing"),
+      },
+    );
+    if (data.selectedCount > 0) {
+      items.push(
+        {
+          key: "only-duplicates",
+          label: `Select only duplicates (${data.duplicateCount})`,
+          hint: "Keeps the first copy of each title unselected",
+          icon: "copy-outline",
+          disabled: data.duplicateCount === 0,
+          onPress: actions.handleSelectOnlyDuplicates,
+        },
+        {
+          key: "clear",
+          label: "Clear selection",
+          icon: "close",
+          separatorBefore: true,
+          onPress: actions.handleDeselectAll,
+        },
+      );
+    }
+    return items;
+    // `actions` is rebuilt each render; the counts below are what change the menu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    data.filteredBooks.length,
+    data.activeCount,
+    data.allVisibleSelected,
+    data.foundCount,
+    data.missingCount,
+    data.selectedCount,
+    data.duplicateCount,
+    actions,
+  ]);
+
+  // A sync uploads deletions, so they can't be undone afterwards.
+  useEffect(() => {
+    if (isBulkWriting) state.setUndoDelete(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isBulkWriting]);
+  useEffect(() => {
+    state.setUndoDelete(null);
+    lastToggledIdRef.current = null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cropId]);
 
   const dirtyBooksCount = useMemo(
     () => cropCtx.localBooks.filter((book) => book.isDirty === true).length,
@@ -1869,7 +2012,8 @@ const HarvestScreenDev: React.FC = () => {
             index={index}
             isFirstRow={index === 0}
             isLastRow={index === data.filteredBooks.length - 1}
-            onBookPress={handleOpenBookEditor}
+            onBookPress={onItemPress}
+            onBookLongPress={onItemLongPress}
             onToggleSelected={onItemSelectionToggle}
             visibleColumns={state.visibleTableColumns}
             previousLocations={
@@ -1889,8 +2033,9 @@ const HarvestScreenDev: React.FC = () => {
             index={index}
             columnCount={data.columnsPerRow}
             isChecked={item.includeProcessing ?? false}
-            onCheckboxChange={onItemCheckboxChange}
-            onBookPress={handleOpenBookEditor}
+            onCheckboxChange={onItemCheckboxToggle}
+            onBookPress={onItemPress}
+            onBookLongPress={onItemLongPress}
             onBookUpdate={onItemBookUpdate}
             showBadges={state.showBadges}
             badgeSettings={badgeSettings}
@@ -1908,9 +2053,10 @@ const HarvestScreenDev: React.FC = () => {
       data.previousLocationsByBook,
       data.columnsPerRow,
       data.filteredBooks.length,
-      handleOpenBookEditor,
+      onItemPress,
+      onItemLongPress,
       onItemBookUpdate,
-      onItemCheckboxChange,
+      onItemCheckboxToggle,
       onItemSelectionToggle,
     ],
   );
@@ -1924,12 +2070,19 @@ const HarvestScreenDev: React.FC = () => {
     [],
   );
   const hasFilteredBooks = data.filteredBooks.length > 0;
+  const isSelectionBarVisible =
+    data.selectionMode ||
+    state.isLoadingMetadata ||
+    state.isLoadingCheckoutHistory ||
+    state.isLoadingTitleCheckoutHistory ||
+    state.isLoadingAuthorCheckoutHistory;
   const listContentContainerStyle = useMemo(
     () => [
       themedStyles.listContent,
       !hasFilteredBooks && themedStyles.emptyListContent,
+      selectionBarHeight > 0 && { paddingBottom: selectionBarHeight + 8 },
     ],
-    [themedStyles, hasFilteredBooks],
+    [themedStyles, hasFilteredBooks, selectionBarHeight],
   );
 
   // getItemLayout optimization for list mode — rows are a fixed height there.
@@ -2006,26 +2159,8 @@ const HarvestScreenDev: React.FC = () => {
             setSortBy={state.setSortBy}
             sortDirection={state.sortDirection}
             setSortDirection={state.setSortDirection}
-            onSelectVisible={actions.handleSelectVisible}
-            onDeselectVisible={actions.handleDeselectVisible}
-            allVisibleSelected={data.allVisibleSelected}
-            onSelectAll={actions.handleSelectAll}
-            onDeselectAll={actions.handleDeselectAll}
-            onDeleteSelected={actions.handleDeleteSelected}
-            onDeleteDuplicates={actions.handleDeleteDuplicates}
+            selectionMenuItems={selectionMenuItems}
             selectedCount={data.selectedCount}
-            selectedOtherCount={data.selectedOtherCount}
-            onGetMetadata={actions.handleGetMetadata}
-            isLoadingMetadata={state.isLoadingMetadata}
-            onGetCheckoutHistory={actions.handleGetCheckoutHistory}
-            isLoadingCheckoutHistory={state.isLoadingCheckoutHistory}
-            onGetTitleCheckoutHistory={actions.handleGetTitleCheckoutHistory}
-            isLoadingTitleCheckoutHistory={state.isLoadingTitleCheckoutHistory}
-            onGetAuthorCheckoutHistory={actions.handleGetAuthorCheckoutHistory}
-            isLoadingAuthorCheckoutHistory={
-              state.isLoadingAuthorCheckoutHistory
-            }
-            onCreateCrop={handleCreateCrop}
             isExpanded={state.isHeaderExpanded}
             onExpandedChange={state.setIsHeaderExpanded}
             hideFoundItems={state.hideFoundItems}
@@ -2086,6 +2221,7 @@ const HarvestScreenDev: React.FC = () => {
     data,
     actions,
     handleCreateCrop,
+    selectionMenuItems,
     handleToggleBadges,
     handleRefreshCrop,
     isCropRefreshing,
@@ -2376,9 +2512,11 @@ const HarvestScreenDev: React.FC = () => {
         <BookGalleryWebGrid
           books={data.filteredBooks}
           renderHeader={renderFixedHeader}
-          onBookPress={handleOpenBookEditor}
+          onBookPress={onItemPress}
+          onBookLongPress={onItemLongPress}
           onBookUpdate={onItemBookUpdate}
-          onCheckboxChange={onItemCheckboxChange}
+          onCheckboxChange={onItemCheckboxToggle}
+          contentBottomInset={selectionBarHeight}
           showBadges={state.showBadges}
           badgeSettings={badgeSettings}
           onScroll={onScrollListener}
@@ -2575,16 +2713,43 @@ const HarvestScreenDev: React.FC = () => {
         </View>
       )}
 
-      {/* Unified floating action queue for all conditional quick actions */}
+      {/* Bulk actions for the current selection; slides up from the bottom */}
+      <HarvestSelectionBar
+        visible={isSelectionBarVisible}
+        selectedCount={data.selectedCount}
+        selectionMenuItems={selectionMenuItems}
+        isLoadingMetadata={state.isLoadingMetadata}
+        isLoadingItemHistory={state.isLoadingCheckoutHistory}
+        isLoadingTitleHistory={state.isLoadingTitleCheckoutHistory}
+        isLoadingAuthorHistory={state.isLoadingAuthorCheckoutHistory}
+        onClearSelection={actions.handleDeselectAll}
+        onGetMetadata={actions.handleGetMetadata}
+        onGetItemHistory={actions.handleGetCheckoutHistory}
+        onGetTitleHistory={actions.handleGetTitleCheckoutHistory}
+        onGetAuthorHistory={actions.handleGetAuthorCheckoutHistory}
+        onCreateCrop={handleCreateCrop}
+        onDelete={actions.handleDeleteSelected}
+        onHeightChange={setSelectionBarHeight}
+      />
+
+      <HarvestUndoToast
+        undo={state.undoDelete}
+        onUndo={actions.handleUndoDelete}
+        onDismiss={actions.handleDismissUndo}
+        bottomOffset={selectionBarHeight}
+      />
+
+      {/* Scroll-to-top sits above the selection bar when it is showing */}
       <HarvestFloatingActionQueue
-        foundCount={data.foundCount}
-        missingCount={data.missingCount}
-        selectedOtherCount={data.selectedOtherCount}
+        foundCount={0}
+        missingCount={0}
+        selectedOtherCount={0}
         showScrollToTop={showScrollToTop}
-        onRemoveFound={actions.handleRemoveFound}
-        onRemoveMissing={actions.handleRemoveMissing}
-        onRemoveSelected={actions.handleDeleteSelected}
+        onRemoveFound={noop}
+        onRemoveMissing={noop}
+        onRemoveSelected={noop}
         onScrollToTop={handleScrollToTop}
+        bottomOffset={selectionBarHeight}
       />
 
       {/* Add the missing progress indicators */}

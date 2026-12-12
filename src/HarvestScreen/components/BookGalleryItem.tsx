@@ -16,6 +16,7 @@ import {
   Animated,
   Platform,
 } from "react-native";
+import type { GestureResponderEvent } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { lightColours, darkColours } from "../../styles/colours";
 import {
@@ -35,7 +36,10 @@ interface BookGalleryItemProps {
   availableWidth?: number;
   isChecked?: boolean;
   onCheckboxChange?: (book: Book, checked: boolean) => void;
-  onBookPress?: (book: Book) => void;
+  /** Card press. The event is passed so web can read modifier keys (shift-click). */
+  onBookPress?: (book: Book, event?: GestureResponderEvent) => void;
+  /** Long-press, used to start selecting on touch devices. */
+  onBookLongPress?: (book: Book) => void;
   onBookUpdate?: (updatedBook: Book, index: number) => void;
   showBadges?: boolean;
   badgeSettings?: BadgeSettings;
@@ -67,6 +71,7 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
     isChecked = false,
     onCheckboxChange,
     onBookPress,
+    onBookLongPress,
     onBookUpdate,
     showBadges = true,
     badgeSettings = DEFAULT_BADGE_SETTINGS,
@@ -235,9 +240,16 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
     }, [onCheckboxChange, book, isChecked]);
 
     // Handle book tap to open editor
-    const handleBookPress = useCallback(() => {
-      onBookPress?.(book);
-    }, [book, onBookPress]);
+    const handleBookPress = useCallback(
+      (event: GestureResponderEvent) => {
+        onBookPress?.(book, event);
+      },
+      [book, onBookPress],
+    );
+
+    const handleBookLongPress = useCallback(() => {
+      onBookLongPress?.(book);
+    }, [book, onBookLongPress]);
 
     // Memoize no cover message
     const noCoverMessage = useMemo(() => {
@@ -277,6 +289,9 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
         <TouchableOpacity
           style={themedStyles.galleryItem}
           onPress={handleBookPress}
+          onLongPress={onBookLongPress ? handleBookLongPress : undefined}
+          delayLongPress={350}
+          accessibilityState={{ selected: isChecked }}
           activeOpacity={0.7}
         >
           {/* Cover Image or No Cover Text */}
@@ -480,6 +495,7 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
     prevProps.badgeSettings === nextProps.badgeSettings &&
     prevProps.onCheckboxChange === nextProps.onCheckboxChange &&
     prevProps.onBookPress === nextProps.onBookPress &&
+    prevProps.onBookLongPress === nextProps.onBookLongPress &&
     prevProps.onBookUpdate === nextProps.onBookUpdate,
 );
 

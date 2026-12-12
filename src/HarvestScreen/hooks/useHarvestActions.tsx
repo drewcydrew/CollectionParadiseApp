@@ -3,6 +3,7 @@ import { Alert } from "react-native";
 import { Book } from "../../types/types";
 import type { LibraryAvailability } from "./useBookAvailabilityLookup";
 import { HarvestState } from "./useHarvestState";
+import { getDuplicateKey } from "./useHarvestData";
 import { lookupIsbn, lookupCoverFromSyndetics } from "../../api/isbnLookup";
 import { fetchIsbnMetadata } from "../../api/isbnMetadata";
 import {
@@ -57,9 +58,15 @@ export interface HarvestActions {
   handleSelectAll: () => void;
   handleDeselectAll: () => void;
   handleDeleteSelected: () => void;
-  handleDeleteDuplicates: () => void; // NEW: Add delete duplicates handler
-  handleRemoveFound: () => void; // NEW: Remove found books
-  handleRemoveMissing: () => void; // NEW: Remove missing books
+  /** Restore the books removed by the most recent bulk delete. */
+  handleUndoDelete: () => void;
+  handleDismissUndo: () => void;
+  /** Replace the selection with every book whose status is Found/Missing. */
+  handleSelectOnlyStatus: (status: "Found" | "Missing") => void;
+  /** Narrow the selection to duplicate copies (keeps the first of each). */
+  handleSelectOnlyDuplicates: () => void;
+  /** Select visible books between two indexes in the filtered list (inclusive). */
+  handleSelectRange: (fromIndex: number, toIndex: number) => void;
   handleBookUpdate: (updatedBook: Book, bookIndex: number) => void;
   handleBookDeleteFromEditor: (bookIndex: number) => void;
   /**
@@ -150,6 +157,7 @@ export const useHarvestActions = (
     bulkUpdateBooks,
     setSelectionForBooks,
     markBooksDeleted,
+    restoreDeletedBooks,
     addBooks,
   } = useCrop();
   const { serverlessUrl } = useSettings();
@@ -249,139 +257,93 @@ export const useHarvestActions = (
     setSelectionForBooks(null, false);
   }, [setSelectionForBooks]);
 
+  /**
+   * Deletes every selected book (Found/Missing included) immediately and
+   * offers an undo toast instead of asking for confirmation first.
+   */
   const handleDeleteSelected = useCallback(() => {
-    // Pre-compute books to delete (selection snapshot at the moment the user presses "Delete")
-    const toDelete = localBooks.filter(
-      (book) =>
-        !book.deleted &&
-        book.includeProcessing === true &&
-        book.status !== "Found" &&
-        book.status !== "Missing",
-    );
-
-    if (toDelete.length === 0) {
-      state.setConfirmationModalData({
-        title: "No Selection",
-        message:
-          "Please select some books to delete first.\n\nNote: Books marked as 'Found' or 'Missing' must be removed using their respective buttons.",
-        confirmText: "OK",
-        confirmStyle: "default",
-        onConfirm: () => {
-          state.setConfirmationModalVisible(false);
-        },
-      });
-      state.setConfirmationModalVisible(true);
-      return;
-    }
-
-    const toDeleteIds = toDelete
+    const toDeleteIds = localBooks
+      .filter((book) => !book.deleted && book.includeProcessing === true)
       .map((b) => b._uniqueId)
       .filter(Boolean) as string[];
+    if (toDeleteIds.length === 0) return;
+
     const currentActiveCount = localBooks.filter((b) => !b.deleted).length;
-
-    state.setConfirmationModalData({
-      title: "Delete Selected Books",
-      message: `Are you sure you want to delete ${
-        toDelete.length
-      } selected book${
-        toDelete.length !== 1 ? "s" : ""
-      }?\n\nThis action cannot be undone.`,
-      confirmText: "Delete",
-      cancelText: "Cancel",
-      confirmStyle: "destructive",
-      onConfirm: () => {
-        markBooksDeleted(toDeleteIds);
-        state.chartDataCache.current = { books: null, chartSections: null };
-        const entry = buildCropIndexEntry(
-          Math.max(0, currentActiveCount - toDeleteIds.length),
-        );
-        if (entry) upsertCropEntry(entry);
-      },
-    });
-    state.setConfirmationModalVisible(true);
-  }, [state, crop, markBooksDeleted, buildCropIndexEntry, upsertCropEntry]);
-
-  const handleRemoveFound = useCallback(() => {
-    const toDelete = localBooks.filter(
-      (book) => !book.deleted && book.status === "Found",
+    markBooksDeleted(toDeleteIds);
+    state.chartDataCache.current = { books: null, chartSections: null };
+    const entry = buildCropIndexEntry(
+      Math.max(0, currentActiveCount - toDeleteIds.length),
     );
-    if (toDelete.length === 0) {
-      state.setConfirmationModalData({
-        title: "No Found Books",
-        message: "There are no books marked as 'Found' to remove.",
-        confirmText: "OK",
-        confirmStyle: "default",
-        onConfirm: () => {
-          state.setConfirmationModalVisible(false);
-        },
-      });
-      state.setConfirmationModalVisible(true);
-      return;
-    }
-    const toDeleteIds = toDelete
-      .map((b) => b._uniqueId)
-      .filter(Boolean) as string[];
-    const currentActiveCount = localBooks.filter((b) => !b.deleted).length;
-    state.setConfirmationModalData({
-      title: "Remove Found Books",
-      message: `Are you sure you want to remove ${toDelete.length} book${
-        toDelete.length !== 1 ? "s" : ""
-      } marked as 'Found'?\n\nThis action cannot be undone.`,
-      confirmText: "Remove",
-      cancelText: "Cancel",
-      confirmStyle: "destructive",
-      onConfirm: () => {
-        markBooksDeleted(toDeleteIds);
-        state.chartDataCache.current = { books: null, chartSections: null };
-        const entry = buildCropIndexEntry(
-          Math.max(0, currentActiveCount - toDeleteIds.length),
-        );
-        if (entry) upsertCropEntry(entry);
-      },
+    if (entry) upsertCropEntry(entry);
+    state.setUndoDelete({
+      ids: toDeleteIds,
+      count: toDeleteIds.length,
+      key: Date.now(),
     });
-    state.setConfirmationModalVisible(true);
   }, [state, crop, markBooksDeleted, buildCropIndexEntry, upsertCropEntry]);
 
-  const handleRemoveMissing = useCallback(() => {
-    const toDelete = localBooks.filter(
-      (book) => !book.deleted && book.status === "Missing",
-    );
-    if (toDelete.length === 0) {
-      state.setConfirmationModalData({
-        title: "No Missing Books",
-        message: "There are no books marked as 'Missing' to remove.",
-        confirmText: "OK",
-        confirmStyle: "default",
-        onConfirm: () => {
-          state.setConfirmationModalVisible(false);
-        },
-      });
-      state.setConfirmationModalVisible(true);
-      return;
-    }
-    const toDeleteIds = toDelete
-      .map((b) => b._uniqueId)
-      .filter(Boolean) as string[];
+  /** Restores the books removed by the most recent bulk delete. */
+  const handleUndoDelete = useCallback(() => {
+    const pending = state.undoDelete;
+    if (!pending) return;
     const currentActiveCount = localBooks.filter((b) => !b.deleted).length;
-    state.setConfirmationModalData({
-      title: "Remove Missing Books",
-      message: `Are you sure you want to remove ${toDelete.length} book${
-        toDelete.length !== 1 ? "s" : ""
-      } marked as 'Missing'?\n\nThis action cannot be undone.`,
-      confirmText: "Remove",
-      cancelText: "Cancel",
-      confirmStyle: "destructive",
-      onConfirm: () => {
-        markBooksDeleted(toDeleteIds);
-        state.chartDataCache.current = { books: null, chartSections: null };
-        const entry = buildCropIndexEntry(
-          Math.max(0, currentActiveCount - toDeleteIds.length),
-        );
-        if (entry) upsertCropEntry(entry);
-      },
-    });
-    state.setConfirmationModalVisible(true);
-  }, [state, crop, markBooksDeleted, buildCropIndexEntry, upsertCropEntry]);
+    restoreDeletedBooks(pending.ids);
+    state.chartDataCache.current = { books: null, chartSections: null };
+    const entry = buildCropIndexEntry(currentActiveCount + pending.ids.length);
+    if (entry) upsertCropEntry(entry);
+    state.setUndoDelete(null);
+  }, [state, crop, restoreDeletedBooks, buildCropIndexEntry, upsertCropEntry]);
+
+  const handleDismissUndo = useCallback(() => {
+    state.setUndoDelete(null);
+  }, [state]);
+
+  /** Replaces the selection with every book marked Found or Missing. */
+  const handleSelectOnlyStatus = useCallback(
+    (status: "Found" | "Missing") => {
+      const ids = localBooks
+        .filter((b) => !b.deleted && b.status === status)
+        .map((b) => b._uniqueId)
+        .filter(Boolean) as string[];
+      setSelectionForBooks(null, false);
+      if (ids.length > 0) setSelectionForBooks(ids, true);
+    },
+    [localBooks, setSelectionForBooks],
+  );
+
+  /**
+   * Narrows the selection to duplicates: the first selected copy of each
+   * author + title stays unselected, so Delete then keeps one of each.
+   */
+  const handleSelectOnlyDuplicates = useCallback(() => {
+    const seen = new Set<string>();
+    const duplicateIds: string[] = [];
+    for (const book of localBooks) {
+      if (book.deleted || book.includeProcessing !== true) continue;
+      const key = getDuplicateKey(book);
+      if (seen.has(key)) {
+        if (book._uniqueId) duplicateIds.push(book._uniqueId);
+      } else {
+        seen.add(key);
+      }
+    }
+    setSelectionForBooks(null, false);
+    if (duplicateIds.length > 0) setSelectionForBooks(duplicateIds, true);
+  }, [localBooks, setSelectionForBooks]);
+
+  /** Selects every visible book from the last anchor index through `index`. */
+  const handleSelectRange = useCallback(
+    (fromIndex: number, toIndex: number) => {
+      const lo = Math.max(0, Math.min(fromIndex, toIndex));
+      const hi = Math.min(filteredBooks.length - 1, Math.max(fromIndex, toIndex));
+      const ids = filteredBooks
+        .slice(lo, hi + 1)
+        .map((b) => b._uniqueId)
+        .filter(Boolean) as string[];
+      if (ids.length > 0) setSelectionForBooks(ids, true);
+    },
+    [filteredBooks, setSelectionForBooks],
+  );
 
   const handleBookUpdate = useCallback(
     (updatedBook: Book, _bookIndex: number) => {
@@ -1575,109 +1537,6 @@ export const useHarvestActions = (
     state.setBarcodeScannerModalVisible(true);
   }, [state]);
 
-  const handleDeleteDuplicates = useCallback(() => {
-    // Only check selected books for duplicates
-    const selectedBooks = localBooks.filter(
-      (book) => book.includeProcessing === true,
-    );
-
-    if (selectedBooks.length === 0) {
-      // Show "no selection" using confirmation modal as info dialog
-      state.setConfirmationModalData({
-        title: "No Selection",
-        message: "Please select some books to check for duplicates first.",
-        confirmText: "OK",
-        confirmStyle: "default",
-        onConfirm: () => {
-          state.setConfirmationModalVisible(false);
-        },
-      });
-      state.setConfirmationModalVisible(true);
-      return;
-    }
-
-    // Create a map to track unique books by Author + Title combination within selected books only
-    const uniqueBooks = new Map<string, Book>();
-    const duplicatesToRemove = new Set<string>();
-
-    selectedBooks.forEach((book) => {
-      // Normalize author and title for comparison (trim and lowercase)
-      const author = (book.Author || book.humeLibraryData?.catalog_author || "")
-        .trim()
-        .toLowerCase();
-      const title = (book.Title || book.humeLibraryData?.catalog_title || "")
-        .trim()
-        .toLowerCase();
-
-      // Create a unique key from author + title
-      const uniqueKey = `${author}|||${title}`;
-
-      if (uniqueBooks.has(uniqueKey)) {
-        // This is a duplicate within selected books - mark for removal
-        duplicatesToRemove.add(book._uniqueId || "");
-      } else {
-        // This is the first occurrence - keep it
-        uniqueBooks.set(uniqueKey, book);
-      }
-    });
-
-    if (duplicatesToRemove.size === 0) {
-      // Show "no duplicates" using confirmation modal as info dialog
-      state.setConfirmationModalData({
-        title: "No Duplicates Found",
-        message: "No duplicate books were found among the selected books.",
-        confirmText: "OK",
-        confirmStyle: "default",
-        onConfirm: () => {
-          state.setConfirmationModalVisible(false);
-        },
-      });
-      state.setConfirmationModalVisible(true);
-      return;
-    }
-
-    // Show confirmation dialog using modal
-    state.setConfirmationModalData({
-      title: "Delete Selected Duplicates",
-      message: `Found ${duplicatesToRemove.size} duplicate book${
-        duplicatesToRemove.size !== 1 ? "s" : ""
-      } among the ${
-        selectedBooks.length
-      } selected books. This will keep the first occurrence of each unique book (based on Author + Title) and remove the duplicates.\n\nThis action cannot be undone.`,
-      confirmText: "Delete Duplicates",
-      cancelText: "Cancel",
-      confirmStyle: "destructive",
-      onConfirm: () => {
-        const now = new Date().toISOString();
-        const currentActiveCount = localBooks.filter((b) => !b.deleted).length;
-
-        // Soft-delete duplicates (tombstone) via MARK_DELETED reducer action
-        const booksById = new Map(
-          localBooks.map((bk) => [bk._uniqueId, bk] as const),
-        );
-        const softDeletedIds = Array.from(duplicatesToRemove).filter((id) => {
-          const b = booksById.get(id);
-          return b && !b.deleted;
-        });
-
-        if (softDeletedIds.length > 0) {
-          markBooksDeleted(softDeletedIds);
-        }
-
-        // Clear chart cache since data has changed
-        state.chartDataCache.current = { books: null, chartSections: null };
-
-        if (softDeletedIds.length > 0) {
-          const dedupEntry = buildCropIndexEntry(
-            Math.max(0, currentActiveCount - softDeletedIds.length),
-          );
-          if (dedupEntry) upsertCropEntry(dedupEntry);
-        }
-      },
-    });
-    state.setConfirmationModalVisible(true);
-  }, [state, crop, markBooksDeleted, buildCropIndexEntry, upsertCropEntry]);
-
   // DISABLED: Auto-clear filters effect - causes severe performance issues with large crops
   // This effect was causing cascading re-renders when managing thousands of books
   /*
@@ -2032,9 +1891,11 @@ export const useHarvestActions = (
     handleSelectAll,
     handleDeselectAll,
     handleDeleteSelected,
-    handleDeleteDuplicates, // NEW: Export the new handler
-    handleRemoveFound, // NEW: Export remove found handler
-    handleRemoveMissing, // NEW: Export remove missing handler
+    handleUndoDelete,
+    handleDismissUndo,
+    handleSelectOnlyStatus,
+    handleSelectOnlyDuplicates,
+    handleSelectRange,
     handleBookUpdate,
     handleBookDeleteFromEditor,
     handleBookSessionUpdate,

@@ -14,6 +14,7 @@ import {
   TouchableOpacity,
   Animated,
 } from "react-native";
+import type { GestureResponderEvent } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { lightColours } from "../../styles/colours";
 import {
@@ -33,7 +34,10 @@ interface BookGalleryItemProps {
   availableWidth?: number;
   isChecked?: boolean;
   onCheckboxChange?: (book: Book, checked: boolean) => void;
-  onBookPress?: (book: Book) => void;
+  /** Card press. The event is passed so web can read modifier keys (shift-click). */
+  onBookPress?: (book: Book, event?: GestureResponderEvent) => void;
+  /** Long-press, used to start selecting on touch devices. */
+  onBookLongPress?: (book: Book) => void;
   onBookUpdate?: (updatedBook: Book, index: number) => void;
   showBadges?: boolean;
   badgeSettings?: BadgeSettings;
@@ -59,6 +63,7 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
     isChecked = false,
     onCheckboxChange,
     onBookPress,
+    onBookLongPress,
     onBookUpdate,
     showBadges = true,
     badgeSettings = DEFAULT_BADGE_SETTINGS,
@@ -136,9 +141,16 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
       spinValue,
     ]);
 
-    const handleBookPress = useCallback(() => {
-      onBookPress?.(book);
-    }, [book, onBookPress]);
+    const handleBookPress = useCallback(
+      (event: GestureResponderEvent) => {
+        onBookPress?.(book, event);
+      },
+      [book, onBookPress],
+    );
+
+    const handleBookLongPress = useCallback(() => {
+      onBookLongPress?.(book);
+    }, [book, onBookLongPress]);
 
     const handleSelectionCheckboxChange = useCallback(() => {
       if (onCheckboxChange) {
@@ -179,6 +191,9 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
             isHovered && themedStyles.galleryItemHovered,
           ]}
           onPress={handleBookPress}
+          onLongPress={onBookLongPress ? handleBookLongPress : undefined}
+          delayLongPress={350}
+          accessibilityState={{ selected: isChecked }}
           activeOpacity={0.85}
           // @ts-ignore — web-only props
           onMouseEnter={() => setIsHovered(true)}
@@ -366,6 +381,7 @@ const BookGalleryItem: React.FC<BookGalleryItemProps> = memo(
     prevProps.badgeSettings === nextProps.badgeSettings &&
     prevProps.onCheckboxChange === nextProps.onCheckboxChange &&
     prevProps.onBookPress === nextProps.onBookPress &&
+    prevProps.onBookLongPress === nextProps.onBookLongPress &&
     prevProps.onBookUpdate === nextProps.onBookUpdate,
 );
 

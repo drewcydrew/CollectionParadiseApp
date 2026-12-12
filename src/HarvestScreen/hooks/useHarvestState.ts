@@ -2,7 +2,6 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { Animated } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Crop, Book } from "../../types/types";
-import { ViewMode } from "../components/ViewModeTabBar";
 import {
   DEFAULT_VISIBLE_TABLE_COLUMNS,
   HARVEST_VISIBLE_TABLE_COLUMNS_STORAGE_KEY,
@@ -10,6 +9,16 @@ import {
   TableColumnKey,
 } from "../components/BookTableColumns";
 import { LibraryAvailability } from "./useBookAvailabilityLookup";
+
+export type ViewMode = "list" | "gallery" | "charts" | "scorecard";
+
+/** Books removed by the most recent bulk delete, kept so the delete can be undone. */
+export interface UndoDeleteState {
+  ids: string[];
+  count: number;
+  /** Changes on every delete so the toast restarts its timer. */
+  key: number;
+}
 
 export interface HarvestState {
   // View state
@@ -113,6 +122,10 @@ export interface HarvestState {
     onConfirm: () => void;
   } | null;
   setConfirmationModalData: (data: any) => void;
+
+  // Undo toast for the most recent bulk delete
+  undoDelete: UndoDeleteState | null;
+  setUndoDelete: (value: UndoDeleteState | null) => void;
 
   // Badge visibility and filter states
   showBadges: boolean;
@@ -218,6 +231,8 @@ export const useHarvestState = (
   // NEW: Confirmation modal state
   const [confirmationModalVisible, setConfirmationModalVisible] = useState(false);
   const [confirmationModalData, setConfirmationModalData] = useState<any>(null);
+
+  const [undoDelete, setUndoDelete] = useState<UndoDeleteState | null>(null);
   
   // NEW: Badge visibility state
   // Master gate for every gallery badge; individual badges are configured in HarvestSettingsModal.
@@ -426,6 +441,8 @@ export const useHarvestState = (
     setConfirmationModalVisible,
     confirmationModalData,
     setConfirmationModalData,
+    undoDelete,
+    setUndoDelete,
     showBadges,
     setShowBadges,
     isCalculatingOnlyCopy,

@@ -20,6 +20,8 @@ interface HarvestFloatingActionQueueProps {
   onRemoveMissing: () => void;
   onRemoveSelected: () => void;
   onScrollToTop: () => void;
+  /** Extra space to leave below the buttons (e.g. for the selection bar). */
+  bottomOffset?: number;
 }
 
 type QueueAction = {
@@ -41,6 +43,7 @@ const HarvestFloatingActionQueue: React.FC<HarvestFloatingActionQueueProps> = ({
   onRemoveMissing,
   onRemoveSelected,
   onScrollToTop,
+  bottomOffset = 0,
 }) => {
   const { colours } = useTheme();
   const insets = useSafeAreaInsets();
@@ -101,7 +104,8 @@ const HarvestFloatingActionQueue: React.FC<HarvestFloatingActionQueueProps> = ({
     return null;
   }
 
-  const bottomInset = Math.max(20, insets.bottom + 10);
+  const bottomInset =
+    bottomOffset > 0 ? bottomOffset + 12 : Math.max(20, insets.bottom + 10);
   const rightInset = Math.max(20, insets.right + 10);
 
   return (

@@ -1,5 +1,6 @@
 import React, { memo, useCallback } from "react";
 import { StyleSheet, Text, View, TouchableOpacity } from "react-native";
+import type { GestureResponderEvent } from "react-native";
 import { useTheme } from "../../context/ThemeContext";
 import { lightColours } from "../../styles/colours";
 import { Book } from "../../types/types";
@@ -19,12 +20,15 @@ interface BookTableRowProps {
   index: number;
   isFirstRow?: boolean;
   isLastRow?: boolean;
-  onBookPress?: (book: Book) => void;
+  /** Row press. The event is passed so web can read modifier keys (shift-click). */
+  onBookPress?: (book: Book, event?: GestureResponderEvent) => void;
+  /** Long-press, used to start selecting on touch devices. */
+  onBookLongPress?: (book: Book) => void;
   /**
    * Toggle this book's selection. Called with the row's current book; the
    * parent flips `includeProcessing` on the live book via the reducer.
    */
-  onToggleSelected?: (book: Book) => void;
+  onToggleSelected?: (book: Book, event?: GestureResponderEvent) => void;
   visibleColumns?: TableColumnKey[];
 }
 
@@ -70,19 +74,30 @@ const BookTableRow: React.FC<BookTableRowProps> = ({
   isFirstRow = false,
   isLastRow = false,
   onBookPress,
+  onBookLongPress,
   onToggleSelected,
   visibleColumns = DEFAULT_VISIBLE_COLUMNS,
 }) => {
   const { colours } = useTheme();
   const themedStyles = getStyles(colours);
 
-  const handleRowPress = useCallback(() => {
-    onBookPress?.(book);
-  }, [book, onBookPress]);
+  const handleRowPress = useCallback(
+    (event: GestureResponderEvent) => {
+      onBookPress?.(book, event);
+    },
+    [book, onBookPress],
+  );
 
-  const handleCheckboxChange = useCallback(() => {
-    onToggleSelected?.(book);
-  }, [book, onToggleSelected]);
+  const handleRowLongPress = useCallback(() => {
+    onBookLongPress?.(book);
+  }, [book, onBookLongPress]);
+
+  const handleCheckboxChange = useCallback(
+    (event: GestureResponderEvent) => {
+      onToggleSelected?.(book, event);
+    },
+    [book, onToggleSelected],
+  );
 
   const library = book.humeLibraryData?.item_library_code || "";
   const collection = book.humeLibraryData?.item_collection || "";
@@ -145,7 +160,10 @@ const BookTableRow: React.FC<BookTableRowProps> = ({
           isLastRow && themedStyles.lastRow,
         ]}
         onPress={handleRowPress}
+        onLongPress={onBookLongPress ? handleRowLongPress : undefined}
+        delayLongPress={350}
         activeOpacity={0.7}
+        accessibilityState={{ selected: !!book.includeProcessing }}
       >
         <TouchableOpacity
           style={[themedStyles.cell, themedStyles.markCell]}
@@ -260,6 +278,7 @@ export default memo(
     prev.isFirstRow === next.isFirstRow &&
     prev.isLastRow === next.isLastRow &&
     prev.onBookPress === next.onBookPress &&
+    prev.onBookLongPress === next.onBookLongPress &&
     prev.onToggleSelected === next.onToggleSelected &&
     prev.visibleColumns === next.visibleColumns &&
     // Rebuilt for every book whenever any book changes; compare contents.

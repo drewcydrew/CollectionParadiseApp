@@ -6,6 +6,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import type { GestureResponderEvent } from "react-native";
 import { Book } from "../../types/types";
 import type { BadgeSettings } from "../../types/badgeSettings";
 import BookGalleryItem from "./BookGalleryItem";
@@ -14,7 +15,8 @@ interface BookGalleryWebGridProps {
   books: Book[];
   /** Renders the header block shown above the grid (scrolls with it). */
   renderHeader?: () => React.ReactElement | null;
-  onBookPress?: (book: Book) => void;
+  onBookPress?: (book: Book, event?: GestureResponderEvent) => void;
+  onBookLongPress?: (book: Book) => void;
   onBookUpdate?: (updatedBook: Book, index: number) => void;
   onCheckboxChange?: (book: Book, checked: boolean) => void;
   showBadges?: boolean;
@@ -22,6 +24,8 @@ interface BookGalleryWebGridProps {
   onScroll?: (event: any) => void;
   /** Ref to the internal list so the parent can scroll back to the top. */
   scrollViewRef?: React.RefObject<any>;
+  /** Extra space below the last row, e.g. for a floating action bar. */
+  contentBottomInset?: number;
 }
 
 // Layout constants — these reproduce the previous CSS grid exactly:
@@ -57,12 +61,14 @@ const BookGalleryWebGrid: React.FC<BookGalleryWebGridProps> = ({
   books,
   renderHeader,
   onBookPress,
+  onBookLongPress,
   onBookUpdate,
   onCheckboxChange,
   showBadges = true,
   badgeSettings,
   onScroll,
   scrollViewRef,
+  contentBottomInset = 0,
 }) => {
   // Start from the window width so the first paint has sensible columns,
   // then use the list's measured width.
@@ -123,6 +129,7 @@ const BookGalleryWebGrid: React.FC<BookGalleryWebGridProps> = ({
               isChecked={book.includeProcessing ?? false}
               onCheckboxChange={onCheckboxChange}
               onBookPress={onBookPress}
+              onBookLongPress={onBookLongPress}
               onBookUpdate={onBookUpdate}
               showBadges={showBadges}
               badgeSettings={badgeSettings}
@@ -136,6 +143,7 @@ const BookGalleryWebGrid: React.FC<BookGalleryWebGridProps> = ({
       cellStyle,
       onCheckboxChange,
       onBookPress,
+      onBookLongPress,
       onBookUpdate,
       showBadges,
       badgeSettings,
@@ -152,7 +160,9 @@ const BookGalleryWebGrid: React.FC<BookGalleryWebGridProps> = ({
       renderItem={renderRow}
       keyExtractor={keyExtractor}
       ListHeaderComponent={renderHeader ? renderHeader() : null}
-      contentContainerStyle={{ paddingBottom: BOTTOM_PADDING }}
+      contentContainerStyle={{
+        paddingBottom: BOTTOM_PADDING + contentBottomInset,
+      }}
       onLayout={handleLayout}
       onScroll={onScroll}
       scrollEventThrottle={32}
