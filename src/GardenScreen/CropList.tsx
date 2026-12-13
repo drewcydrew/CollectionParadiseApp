@@ -32,6 +32,8 @@ import CropGroupSection from "./CropGroupSection";
 import Panel from "../components/Panel";
 import RefreshToast from "../components/RefreshToast";
 import Button from "../components/Button";
+import ButtonGroup from "../components/ButtonGroup";
+import Chip from "../components/Chip";
 import { useSettings } from "../context/EndpointSettings";
 import { useUser } from "../context/UserContext";
 import { fetchGardensFromDatabase } from "../api/gardens";
@@ -146,7 +148,7 @@ const CropList: React.FC<{
   >(null);
 
   // Use theme context instead of useColorScheme
-  const { colours } = useTheme();
+  const { colours, gardenViewMode, setGardenViewMode } = useTheme();
   const themedStyles = styles(colours);
 
   // Display uses the new GardenContext index (lightweight CropIndexEntry objects)
@@ -598,16 +600,38 @@ const CropList: React.FC<{
         />
       }
       headerActions={
-        <Button
-          label={isCreatingCrop ? undefined : "Create Manual Crop"}
-          accessibilityLabel="Create Manual Crop"
-          icon="add-circle"
-          variant="primary"
-          size="sm"
-          loading={isCreatingCrop}
-          onPress={handleCreateNewCrop}
-          disabled={isCreatingCrop}
-        />
+        <>
+          {totalCrops > 0 && (
+            <ButtonGroup>
+              {(
+                [
+                  { key: "list", label: "List", icon: "list" },
+                  { key: "gallery", label: "Gallery", icon: "grid" },
+                ] as const
+              ).map((mode) => (
+                <Chip
+                  key={mode.key}
+                  label={mode.label}
+                  icon={mode.icon}
+                  selected={gardenViewMode === mode.key}
+                  accessibilityRole="tab"
+                  accessibilityLabel={`Show crops as ${mode.label.toLowerCase()}`}
+                  onPress={() => void setGardenViewMode(mode.key)}
+                />
+              ))}
+            </ButtonGroup>
+          )}
+          <Button
+            label={isCreatingCrop ? undefined : "Create Manual Crop"}
+            accessibilityLabel="Create Manual Crop"
+            icon="add-circle"
+            variant="primary"
+            size="sm"
+            loading={isCreatingCrop}
+            onPress={handleCreateNewCrop}
+            disabled={isCreatingCrop}
+          />
+        </>
       }
     >
       <View
@@ -643,6 +667,7 @@ const CropList: React.FC<{
                 key={source}
                 title={source}
                 crops={sourceCrops}
+                viewMode={gardenViewMode}
                 onItemPress={handleItemPress}
                 onLongPress={handleLongPress}
                 isSelectionMode={isSelectionMode}

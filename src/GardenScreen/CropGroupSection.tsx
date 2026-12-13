@@ -8,22 +8,46 @@ import {
   Image,
   Platform,
   ActivityIndicator,
+  LayoutChangeEvent,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { ComponentProps } from "react";
 import { CropIndexEntry } from "../context/garden/GardenTypes";
 import { useTheme } from "../context/ThemeContext";
+import type { GardenViewMode } from "../context/ThemeContext";
 import { lightColours } from "../styles/colours";
 import {
   ACQUISITIONS_CROP_TYPE,
   normalizeCropTypeForGrouping,
 } from "../utils/cropType";
+import CropCard from "./CropCard";
 
 type IconName = ComponentProps<typeof Ionicons>["name"];
+
+const GALLERY_GAP = 12;
+const GALLERY_MIN_CARD_WIDTH = 180;
+/** Below this folder width, smaller cards keep two across on phones. */
+const GALLERY_NARROW_WIDTH = 480;
+const GALLERY_MIN_CARD_WIDTH_NARROW = 120;
+
+/** Equal card widths that fill the folder (same column rule as Harvest's gallery). */
+const getGalleryCardSize = (width: number) => {
+  const minWidth =
+    width < GALLERY_NARROW_WIDTH
+      ? GALLERY_MIN_CARD_WIDTH_NARROW
+      : GALLERY_MIN_CARD_WIDTH;
+  const columns = Math.max(
+    1,
+    Math.floor((width + GALLERY_GAP) / (minWidth + GALLERY_GAP)),
+  );
+  // Rounded down so a full row never wraps early.
+  return Math.floor((width - GALLERY_GAP * (columns - 1)) / columns);
+};
 
 const CropGroupSection: React.FC<{
   title: string;
   crops: CropIndexEntry[];
+  viewMode?: GardenViewMode;
   onItemPress: (entry: CropIndexEntry) => void;
   onLongPress?: (entry: CropIndexEntry) => void;
   isSelectionMode?: boolean;
@@ -33,6 +57,7 @@ const CropGroupSection: React.FC<{
 }> = ({
   title,
   crops,
+  viewMode = "list",
   onItemPress,
   onLongPress,
   isSelectionMode = false,
@@ -42,6 +67,12 @@ const CropGroupSection: React.FC<{
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [imageErrors, setImageErrors] = useState<Set<string>>(new Set());
+  const [galleryWidth, setGalleryWidth] = useState(0);
+
+  const handleGalleryLayout = (event: LayoutChangeEvent) => {
+    setGalleryWidth(Math.floor(event.nativeEvent.layout.width));
+  };
+  const cardSize = getGalleryCardSize(galleryWidth);
   const animatedHeight = useRef(new Animated.Value(0)).current;
 
   const handleImageError = (cropId: string) => {
@@ -135,7 +166,35 @@ const CropGroupSection: React.FC<{
           color={color}
         />
       </TouchableOpacity>
-      {isExpanded && (
+      {isExpanded && viewMode === "gallery" && (
+        <View style={themedStyles.galleryContainer}>
+          <View style={themedStyles.galleryGrid} onLayout={handleGalleryLayout}>
+            {galleryWidth > 0 &&
+              crops.map((entry) => (
+                <CropCard
+                  key={entry.id}
+                  entry={entry}
+                  size={cardSize}
+                  titleColour={color}
+                  imageFailed={imageErrors.has(entry.id)}
+                  onImageError={handleImageError}
+                  formatDate={formatDate}
+                  onPress={onItemPress}
+                  onLongPress={onLongPress}
+                  isSelectionMode={isSelectionMode}
+                  isSelected={selectedCropIds.has(entry.id)}
+                  isRefreshing={isCropRefreshing?.(entry.id) ?? false}
+                  onRefreshPress={
+                    !isSelectionMode && entry.cultivation
+                      ? onRefreshPress
+                      : undefined
+                  }
+                />
+              ))}
+          </View>
+        </View>
+      )}
+      {isExpanded && viewMode === "list" && (
         <View style={themedStyles.groupItemsContainer}>
           {crops.map((entry) => {
             const isSelected = selectedCropIds.has(entry.id);
@@ -367,6 +426,14 @@ const styles = (colours: typeof lightColours) =>
     },
     groupItemsContainer: {
       padding: isWeb ? 10 : 8,
+    },
+    galleryContainer: {
+      padding: GALLERY_GAP,
+    },
+    galleryGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: GALLERY_GAP,
     },
     listItemShadow: {
       backgroundColor: colours.panelBackground,

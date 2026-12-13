@@ -119,6 +119,8 @@ const DEFAULT_ANALYZE_CHART_VISIBILITY: AnalyzeChartVisibility = {
 
 const DEFAULT_COVER_IMAGE_SIZE: CoverImageSize = "large";
 
+export type GardenViewMode = "list" | "gallery";
+
 interface ThemeContextType {
   theme: "light" | "dark" | "modern" | "custom";
   themeMode: ThemeMode;
@@ -127,6 +129,9 @@ interface ThemeContextType {
   isLoading: boolean;
   displayCreatedBy: boolean;
   setDisplayCreatedBy: (val: boolean) => Promise<void>;
+  /** How crops are shown inside the Garden screen's folders. */
+  gardenViewMode: GardenViewMode;
+  setGardenViewMode: (mode: GardenViewMode) => Promise<void>;
   resetChangesOnRefresh: boolean;
   setResetChangesOnRefresh: (val: boolean) => Promise<void>;
   badgeSettings: BadgeSettings;
@@ -192,6 +197,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const [themeMode, setThemeModeState] = useState<ThemeMode>("system");
   const [isLoading, setIsLoading] = useState(true);
   const [displayCreatedBy, setDisplayCreatedByState] = useState<boolean>(false);
+  const [gardenViewMode, setGardenViewModeState] =
+    useState<GardenViewMode>("gallery");
   const [resetChangesOnRefresh, setResetChangesOnRefreshState] =
     useState<boolean>(true);
   const [badgeSettings, setBadgeSettingsState] = useState<BadgeSettings>(
@@ -288,6 +295,13 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
       );
       if (savedDisplayCreatedBy !== null) {
         setDisplayCreatedByState(savedDisplayCreatedBy === "true");
+      }
+
+      const savedGardenViewMode = await AsyncStorage.getItem(
+        "userGardenViewMode",
+      );
+      if (savedGardenViewMode === "list" || savedGardenViewMode === "gallery") {
+        setGardenViewModeState(savedGardenViewMode);
       }
 
       const savedResetChangesOnRefresh = await AsyncStorage.getItem(
@@ -494,6 +508,15 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     }
   };
 
+  const setGardenViewMode = async (mode: GardenViewMode) => {
+    setGardenViewModeState(mode);
+    try {
+      await AsyncStorage.setItem("userGardenViewMode", mode);
+    } catch (error) {
+      console.error("Error saving garden view mode preference:", error);
+    }
+  };
+
   const setResetChangesOnRefresh = async (val: boolean) => {
     setResetChangesOnRefreshState(val);
     try {
@@ -693,6 +716,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     isLoading,
     displayCreatedBy,
     setDisplayCreatedBy,
+    gardenViewMode,
+    setGardenViewMode,
     resetChangesOnRefresh,
     setResetChangesOnRefresh,
     badgeSettings,
