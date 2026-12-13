@@ -189,6 +189,8 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
   ]);
 
   const transferData = useTransferTargetsData(params, isFocused);
+  // Counts for the collapsed panels; hidden while the data on show is for older choices.
+  const currentTotals = transferData.data && !transferData.stale ? transferData.data.totals : null;
 
   // Clear: reset every slider. Status is cleared with the other filters in the From panel.
   const hasCriteriaValues =
@@ -379,7 +381,7 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
           onNeverBorrowedAtChange={(codes) => patchAnalyzeDefaults({ neverBorrowedAt: codes })}
           bypassed={isDestinationBypassed}
           onBypassChange={setIsDestinationBypassed}
-          itemsLeft={transferData.data && !transferData.stale ? transferData.data.totals.totalItems : null}
+          itemsLeft={currentTotals?.totalItems ?? null}
           expanded={expandedPanels.destination}
           onExpandedChange={(expanded) => setPanelExpanded("destination", expanded)}
         />
@@ -391,7 +393,12 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
         <Panel
           collapsible
           title="3. Which items"
-          summary={describeCriteria(criteria)}
+          summary={
+            // Expanded, the panel already says "Found N items".
+            !expandedPanels.criteria && currentTotals
+              ? `${describeCriteria(criteria)} · ${currentTotals.matchingItems.toLocaleString()} items left`
+              : describeCriteria(criteria)
+          }
           expanded={expandedPanels.criteria}
           onExpandedChange={(expanded) => setPanelExpanded("criteria", expanded)}
           headerActions={

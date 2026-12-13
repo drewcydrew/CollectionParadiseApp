@@ -75,15 +75,16 @@ const TransferDestinationPanel: React.FC<Props> = ({
   const hasSelection = selectedHeld.length > 0 || selectedBorrowed.length > 0;
   const itemsLeftText = itemsLeft === null ? "" : `${itemsLeft.toLocaleString()} items left`;
 
-  const summary = !hasSelection
-    ? "Any library"
+  // Always ends with the count, so the collapsed panels read as a funnel down the page.
+  const choices = !hasSelection
+    ? ["Any library"]
     : bypassed
-      ? "Bypassed"
+      ? ["Bypassed"]
       : [
           describeLocations("Not available at", selectedHeld),
           describeLocations("Never borrowed at", selectedBorrowed),
-          itemsLeftText,
-        ].filter(Boolean).join(" · ");
+        ];
+  const summary = [...choices, itemsLeftText].filter(Boolean).join(" · ");
 
   const clear = () => {
     onNotAvailableAtChange([]);
@@ -118,7 +119,7 @@ const TransferDestinationPanel: React.FC<Props> = ({
   return (
     <Panel
       collapsible
-      title="2. To (optional)"
+      title="2. To"
       summary={summary}
       expanded={expanded}
       onExpandedChange={onExpandedChange}

@@ -299,9 +299,11 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
 
   // Fetch age distribution (excluding createdMonths filters to show full range)
   useEffect(() => {
+    let isCurrent = true; // ignore responses for outdated filters
     const fetchAgeStats = async () => {
       if ((!libraryCode && !isLibraryCollectionBypassed) || !serverlessUrl) {
         setAgeStats(null);
+        setAgeLoading(false);
         return;
       }
 
@@ -341,16 +343,20 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
           baseParams.geography,
         );
 
-        setAgeStats(stats);
+        if (isCurrent) setAgeStats(stats);
       } catch (error) {
+        if (!isCurrent) return;
         console.error("Error fetching age statistics:", error);
         setAgeStats(null);
       } finally {
-        setAgeLoading(false);
+        if (isCurrent) setAgeLoading(false);
       }
     };
 
     fetchAgeStats();
+    return () => {
+      isCurrent = false;
+    };
   }, [
     libraryCode,
     collectionCode,
@@ -377,9 +383,11 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
 
   // Fetch charges distribution (excluding charges filters to show full range)
   useEffect(() => {
+    let isCurrent = true; // ignore responses for outdated filters
     const fetchChargesStats = async () => {
       if ((!libraryCode && !isLibraryCollectionBypassed) || !serverlessUrl) {
         setChargesStats(null);
+        setChargesLoading(false);
         return;
       }
 
@@ -419,16 +427,20 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
           baseParams.geography,
         );
 
-        setChargesStats(stats);
+        if (isCurrent) setChargesStats(stats);
       } catch (error) {
+        if (!isCurrent) return;
         console.error("Error fetching charges statistics:", error);
         setChargesStats(null);
       } finally {
-        setChargesLoading(false);
+        if (isCurrent) setChargesLoading(false);
       }
     };
 
     fetchChargesStats();
+    return () => {
+      isCurrent = false;
+    };
   }, [
     libraryCode,
     collectionCode,
@@ -455,9 +467,11 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
 
   // Fetch inactivity distribution (excluding inactivity filters to show full range)
   useEffect(() => {
+    let isCurrent = true; // ignore responses for outdated filters
     const fetchInactivityStats = async () => {
       if ((!libraryCode && !isLibraryCollectionBypassed) || !serverlessUrl) {
         setInactivityStats(null);
+        setInactivityLoading(false);
         return;
       }
 
@@ -497,16 +511,20 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
           baseParams.geography,
         );
 
-        setInactivityStats(stats);
+        if (isCurrent) setInactivityStats(stats);
       } catch (error) {
+        if (!isCurrent) return;
         console.error("Error fetching inactivity statistics:", error);
         setInactivityStats(null);
       } finally {
-        setInactivityLoading(false);
+        if (isCurrent) setInactivityLoading(false);
       }
     };
 
     fetchInactivityStats();
+    return () => {
+      isCurrent = false;
+    };
   }, [
     libraryCode,
     collectionCode,
@@ -533,9 +551,11 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
 
   // Fetch main statistics (with ALL filters for count display)
   useEffect(() => {
+    let isCurrent = true; // ignore responses for outdated filters
     const fetchMainStats = async () => {
       if ((!libraryCode && !isLibraryCollectionBypassed) || !serverlessUrl) {
         setMainStats(null);
+        setMainLoading(false);
         return;
       }
 
@@ -579,16 +599,20 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
           baseParams.geography,
         );
 
-        setMainStats(stats);
+        if (isCurrent) setMainStats(stats);
       } catch (error) {
+        if (!isCurrent) return;
         console.error("Error fetching main statistics:", error);
         setMainStats(null);
       } finally {
-        setMainLoading(false);
+        if (isCurrent) setMainLoading(false);
       }
     };
 
     fetchMainStats();
+    return () => {
+      isCurrent = false;
+    };
   }, [
     libraryCode,
     collectionCode,
