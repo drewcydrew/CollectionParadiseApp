@@ -43,7 +43,6 @@ import SplashScreen from "./src/screens/SplashScreen";
 import AnalyzeScreen from "./src/AnalyzeScreen/AnalyzeScreen";
 import AnalysisTargetsScreen from "./src/AnalysisTargetsScreen/AnalysisTargetsScreen";
 import TransferTargetsScreen from "./src/TransferTargetsScreen/TransferTargetsScreen";
-import BookClubsScreen from "./src/BookClubsScreen/BookClubsScreen";
 import SocialTileScreen from "./src/SocialTileScreen/SocialTileScreen";
 import ExportScreen from "./src/ExportScreen.tsx/ExportScreen";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -288,7 +287,7 @@ const getUserInitials = (displayName?: string | null): string => {
 };
 
 function TabNavigator() {
-  const { colours, showBookClubs } = useTheme();
+  const { colours, showTransferPlanner } = useTheme();
   const { user } = useUser();
   const cropCtx = useCrop();
   const { width } = useWindowDimensions();
@@ -742,26 +741,6 @@ function TabNavigator() {
         />
 
         <Tab.Screen
-          name="BookClubs"
-          component={BookClubsScreen}
-          options={{
-            headerTitle: () => (
-              <TabHeaderTitle
-                title="Book Clubs"
-                subtitle="Schedules and assignments"
-              />
-            ),
-            tabBarIcon: ({ color, size }) => (
-              <Ionicons name="people-outline" size={size} color={color} />
-            ),
-            tabBarButton: showBookClubs ? undefined : () => null,
-            tabBarItemStyle: showBookClubs
-              ? undefined
-              : { display: "none" as const, width: 0 },
-          }}
-        />
-
-        <Tab.Screen
           name="Targets"
           component={AnalysisTargetsScreen}
           options={{
@@ -785,6 +764,11 @@ function TabNavigator() {
             tabBarIcon: ({ color, size }) => (
               <Ionicons name="swap-horizontal-outline" size={size} color={color} />
             ),
+            // Off by default; turned on under Features in Settings.
+            tabBarButton: showTransferPlanner ? undefined : () => null,
+            tabBarItemStyle: showTransferPlanner
+              ? undefined
+              : { display: "none" as const, width: 0 },
           }}
         />
       </Tab.Navigator>

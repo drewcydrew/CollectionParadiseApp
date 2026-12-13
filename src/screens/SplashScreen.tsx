@@ -24,7 +24,7 @@ type SplashScreenNavigationProp = StackNavigationProp<RootStackParamList>;
 
 const SplashScreen = () => {
   const navigation = useNavigation<SplashScreenNavigationProp>();
-  const { colours, theme } = useTheme();
+  const { colours, theme, showTransferPlanner } = useTheme();
   const themedStyles = styles(colours);
   const tintedCardTextColor = theme === "dark" ? "#1B2430" : colours.text;
   const tintedCardSubTextColor =
@@ -294,54 +294,56 @@ const SplashScreen = () => {
               </TouchableOpacity>
             </View>
 
-            <View
-              style={[
-                themedStyles.navButtonWrapper,
-                isWeb
-                  ? themedStyles.webNavButtonWrapper
-                  : themedStyles.nativeNavButtonWrapper,
-              ]}
-            >
-              <TouchableOpacity
+            {showTransferPlanner && (
+              <View
                 style={[
-                  themedStyles.navButton,
-                  themedStyles.targetsButton,
+                  themedStyles.navButtonWrapper,
                   isWeb
-                    ? themedStyles.webNavButton
-                    : themedStyles.nativeNavButton,
-                  isCompactWeb && themedStyles.webNavButtonCompact,
+                    ? themedStyles.webNavButtonWrapper
+                    : themedStyles.nativeNavButtonWrapper,
                 ]}
-                onPress={() => navigateToTab("TransferTargets")}
               >
-                <View style={themedStyles.accentBarCoral} />
-                <Ionicons
-                  name="swap-horizontal-outline"
-                  size={cardIconSize}
-                  color={tintedCardTextColor}
-                  style={themedStyles.buttonIcon}
-                />
-                <View style={themedStyles.buttonTextContainer}>
-                  <Text
-                    style={[
-                      themedStyles.buttonTitle,
-                      isCompactWeb && themedStyles.buttonTitleCompact,
-                      { color: tintedCardTextColor },
-                    ]}
-                  >
-                    Transfer Planner
-                  </Text>
-                  <Text
-                    style={[
-                      themedStyles.buttonDescription,
-                      isCompactWeb && themedStyles.buttonDescriptionCompact,
-                      { color: tintedCardSubTextColor },
-                    ]}
-                  >
-                    Plan which items to move between libraries and save them as crops
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            </View>
+                <TouchableOpacity
+                  style={[
+                    themedStyles.navButton,
+                    themedStyles.targetsButton,
+                    isWeb
+                      ? themedStyles.webNavButton
+                      : themedStyles.nativeNavButton,
+                    isCompactWeb && themedStyles.webNavButtonCompact,
+                  ]}
+                  onPress={() => navigateToTab("TransferTargets")}
+                >
+                  <View style={themedStyles.accentBarCoral} />
+                  <Ionicons
+                    name="swap-horizontal-outline"
+                    size={cardIconSize}
+                    color={tintedCardTextColor}
+                    style={themedStyles.buttonIcon}
+                  />
+                  <View style={themedStyles.buttonTextContainer}>
+                    <Text
+                      style={[
+                        themedStyles.buttonTitle,
+                        isCompactWeb && themedStyles.buttonTitleCompact,
+                        { color: tintedCardTextColor },
+                      ]}
+                    >
+                      Transfer Planner
+                    </Text>
+                    <Text
+                      style={[
+                        themedStyles.buttonDescription,
+                        isCompactWeb && themedStyles.buttonDescriptionCompact,
+                        { color: tintedCardSubTextColor },
+                      ]}
+                    >
+                      Plan which items to move between libraries and save them as crops
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
         </View>
       </ScrollView>

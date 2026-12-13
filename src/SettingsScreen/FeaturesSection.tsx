@@ -4,7 +4,7 @@ import { useTheme } from "../context/ThemeContext";
 import { lightColours } from "../styles/colours";
 
 const FeaturesSection: React.FC = () => {
-  const { colours, showBookClubs, setShowBookClubs } = useTheme();
+  const { colours, showTransferPlanner, setShowTransferPlanner } = useTheme();
   const themedStyles = styles(colours);
 
   return (
@@ -13,16 +13,17 @@ const FeaturesSection: React.FC = () => {
       <View style={themedStyles.card}>
         <View style={themedStyles.toggleRow}>
           <View style={themedStyles.toggleText}>
-            <Text style={themedStyles.optionLabel}>Book Clubs</Text>
+            <Text style={themedStyles.optionLabel}>Transfer Planner</Text>
             <Text style={themedStyles.optionDescription}>
-              Show Book Clubs in the tab navigation
+              Show Transfers in the tab navigation and on the home screen
             </Text>
           </View>
           <Switch
-            value={showBookClubs}
-            onValueChange={(value) => void setShowBookClubs(value)}
+            value={showTransferPlanner}
+            onValueChange={(value) => void setShowTransferPlanner(value)}
             trackColor={{ false: colours.border, true: colours.primary }}
             thumbColor={colours.panelBackground}
+            accessibilityLabel="Transfer Planner"
           />
         </View>
       </View>
@@ -81,11 +82,6 @@ const styles = (colours: typeof lightColours) =>
       fontSize: 13,
       color: colours.textSecondary,
       lineHeight: 18,
-    },
-    rowDivider: {
-      height: StyleSheet.hairlineWidth,
-      backgroundColor: colours.border,
-      marginHorizontal: 14,
     },
   });
 

@@ -40,7 +40,6 @@ export type TabParamList = {
   Find: ListScreenParams | undefined;
   Cultivate: CultivateScreenParams | undefined;
   Analysis: AnalyzeScreenParams | undefined;
-  BookClubs: undefined;
   Targets: AnalysisTargetsScreenParams | undefined;
   TransferTargets: undefined;
   Shelf: ShelfScreenParams | undefined;

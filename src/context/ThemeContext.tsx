@@ -150,8 +150,8 @@ interface ThemeContextType {
   setShowSyncModal: (val: boolean) => Promise<void>;
   showPercentageIndicators: boolean;
   setShowPercentageIndicators: (val: boolean) => Promise<void>;
-  showBookClubs: boolean;
-  setShowBookClubs: (val: boolean) => Promise<void>;
+  showTransferPlanner: boolean;
+  setShowTransferPlanner: (val: boolean) => Promise<void>;
   allowSimultaneousPanelExpansion: boolean;
   setAllowSimultaneousPanelExpansion: (val: boolean) => Promise<void>;
   preferredCoverImageSize: CoverImageSize;
@@ -215,7 +215,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const [showSyncModal, setShowSyncModalState] = useState<boolean>(false);
   const [showPercentageIndicators, setShowPercentageIndicatorsState] =
     useState<boolean>(false);
-  const [showBookClubs, setShowBookClubsState] = useState<boolean>(false);
+  const [showTransferPlanner, setShowTransferPlannerState] =
+    useState<boolean>(false);
   const [
     allowSimultaneousPanelExpansion,
     setAllowSimultaneousPanelExpansionState,
@@ -381,11 +382,11 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
         );
       }
 
-      const savedShowBookClubs = await AsyncStorage.getItem(
-        "userShowBookClubsTab",
+      const savedShowTransferPlanner = await AsyncStorage.getItem(
+        "userShowTransferPlanner",
       );
-      if (savedShowBookClubs !== null) {
-        setShowBookClubsState(savedShowBookClubs === "true");
+      if (savedShowTransferPlanner !== null) {
+        setShowTransferPlannerState(savedShowTransferPlanner === "true");
       }
 
       const savedAllowSimultaneousPanelExpansion = await AsyncStorage.getItem(
@@ -596,12 +597,15 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     }
   };
 
-  const setShowBookClubs = async (val: boolean) => {
-    setShowBookClubsState(val);
+  const setShowTransferPlanner = async (val: boolean) => {
+    setShowTransferPlannerState(val);
     try {
-      await AsyncStorage.setItem("userShowBookClubsTab", String(val));
+      await AsyncStorage.setItem("userShowTransferPlanner", String(val));
     } catch (error) {
-      console.error("Error saving Book Clubs visibility preference:", error);
+      console.error(
+        "Error saving Transfer Planner visibility preference:",
+        error,
+      );
     }
   };
 
@@ -736,8 +740,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     setShowSyncModal,
     showPercentageIndicators,
     setShowPercentageIndicators,
-    showBookClubs,
-    setShowBookClubs,
+    showTransferPlanner,
+    setShowTransferPlanner,
     allowSimultaneousPanelExpansion,
     setAllowSimultaneousPanelExpansion,
     preferredCoverImageSize,
