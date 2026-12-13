@@ -18,9 +18,11 @@ import { usePreferences } from "../context/CultivatePreferences";
 import { useSettings } from "../context/EndpointSettings";
 import { useTheme } from "../context/ThemeContext";
 import { lightColours } from "../styles/colours";
+import { normalizeStatuses } from "../constants/itemStatuses";
 import { TransferFilterInputs } from "../CultivateScreen/TransferFilterInputs";
 import CultivateSettings from "../CultivateScreen/CultivateSettings";
 import { processCollectionCode, processLibraryCode } from "../AnalysisTargetsScreen/targetsSharedData";
+import TransferDestinationPanel from "./TransferDestinationPanel";
 import TransferSummaryPanel, { describeCriteria } from "./TransferSummaryPanel";
 import type { TransferCriteria } from "./TransferSummaryPanel";
 import { useTransferTargetsData } from "./useTransferTargetsData";
@@ -65,7 +67,10 @@ const DEFAULT_DEI_CODE: string[] = ["ALL_DEI"];
 const DEFAULT_ITEM_TYPE_CODE: string[] = ["ALL_ITEM_TYPES"];
 const EMPTY_LOCATIONS: string[] = [];
 
-type PanelKey = "libraryCollection" | "criteria" | "summary";
+type PanelKey = "libraryCollection" | "destination" | "criteria" | "summary";
+const ALL_COLLAPSED: Record<PanelKey, boolean> = {
+  libraryCollection: false, destination: false, criteria: false, summary: false,
+};
 
 /** Joins a multi-select value, dropping its "all" sentinel. */
 const joinCodes = (value: string | string[] | undefined, allValue: string) =>
@@ -103,13 +108,14 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
   const notAvailableAt = analyzeDefaults?.notAvailableAt ?? EMPTY_LOCATIONS;
   const neverBorrowedAt = analyzeDefaults?.neverBorrowedAt ?? EMPTY_LOCATIONS;
   const [isLibraryCollectionBypassed, setIsLibraryCollectionBypassed] = useState(false);
+  const [isDestinationBypassed, setIsDestinationBypassed] = useState(false);
 
   const updateDefaults = (patch: Record<string, string | string[]>) => patchAnalyzeDefaults(patch);
 
   // Transfer criteria (months / counts as strings, like CultivateScreen).
   const [criteria, setCriteria] = useState<TransferCriteria>(DEFAULT_CRITERIA);
-  const [statusFilterEnabled, setStatusFilterEnabled] = useState(false);
-  const [statusType, setStatusType] = useState<FindStatusType | FindStatusType[]>([]);
+  // Item statuses to include (empty = all), chosen in the From panel.
+  const [statusCodes, setStatusCodes] = useState<string[]>([]);
   const criteriaLoaded = useRef(false);
 
   useEffect(() => {
@@ -118,7 +124,7 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
         if (!raw) return;
         const saved = JSON.parse(raw) as Partial<TransferCriteria> & {
           statusFilterEnabled?: boolean;
-          statusType?: FindStatusType[];
+          statusType?: string[];
         };
         setCriteria((previous) => {
           const next = { ...previous };
@@ -127,8 +133,8 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
           });
           return next;
         });
-        if (typeof saved.statusFilterEnabled === "boolean") setStatusFilterEnabled(saved.statusFilterEnabled);
-        if (Array.isArray(saved.statusType)) setStatusType(saved.statusType);
+        // statusFilterEnabled: saved by earlier versions, which had a separate on/off toggle.
+        if (saved.statusFilterEnabled !== false) setStatusCodes(normalizeStatuses(saved.statusType));
       })
       .catch((error) => console.warn("[TransferTargets] Could not load saved criteria:", error))
       .finally(() => { criteriaLoaded.current = true; });
@@ -136,10 +142,10 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
 
   useEffect(() => {
     if (!criteriaLoaded.current) return;
-    const payload = JSON.stringify({ ...criteria, statusFilterEnabled, statusType });
+    const payload = JSON.stringify({ ...criteria, statusType: statusCodes });
     AsyncStorage.setItem(CRITERIA_STORAGE_KEY, payload).catch((error) =>
       console.warn("[TransferTargets] Could not save criteria:", error));
-  }, [criteria, statusFilterEnabled, statusType]);
+  }, [criteria, statusCodes]);
 
   const setCriterion = (key: keyof TransferCriteria) => (value: string) =>
     setCriteria((previous) => (previous[key] === value ? previous : { ...previous, [key]: value }));
@@ -150,14 +156,12 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
   const effectiveGeo = applies(showGeographicFilter) ? joinCodes(geoCode, "ALL_GEO") : "";
   const effectiveDei = applies(showDeiFilter) ? joinCodes(deiCode, "ALL_DEI") : "";
   const effectiveItemType = applies(showItemTypeFilter) ? joinCodes(itemTypeCode, "ALL_ITEM_TYPES") : "";
-  // The destination filters are always shown on this screen (see forceExcludedLibrariesFilter below).
-  const effectiveNotAvailableAt = applies(true) ? notAvailableAt : EMPTY_LOCATIONS;
-  const effectiveNeverBorrowedAt = applies(true) ? neverBorrowedAt : EMPTY_LOCATIONS;
+  // The destination has its own panel (always shown here) and its own bypass.
+  const effectiveNotAvailableAt = isDestinationBypassed ? EMPTY_LOCATIONS : notAvailableAt;
+  const effectiveNeverBorrowedAt = isDestinationBypassed ? EMPTY_LOCATIONS : neverBorrowedAt;
   const excludedLibraries = joinCodes(effectiveNotAvailableAt, "NONE");
   const excludedPreviousLibraries = joinCodes(effectiveNeverBorrowedAt, "NONE");
-  const statusList = statusFilterEnabled
-    ? (Array.isArray(statusType) ? statusType : [statusType]).filter(Boolean)
-    : [];
+  const effectiveStatuses = applies(true) ? statusCodes : EMPTY_LOCATIONS;
 
   // One parameter set drives the summary counts and the crops saved from it.
   const params = useMemo<ResultsParams>(() => ({
@@ -170,7 +174,7 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
     itemType: effectiveItemType || undefined,
     excludedLibraries: excludedLibraries || undefined,
     excludedPreviousLibraries: excludedPreviousLibraries || undefined,
-    ...(statusList.length ? { status: statusList } : {}),
+    ...(effectiveStatuses.length ? { status: effectiveStatuses } : {}),
     minCharges: parseCriterion(criteria.minCharges),
     maxCharges: parseCriterion(criteria.maxCharges),
     inactiveMonths: parseCriterion(criteria.inactiveMonths),
@@ -181,16 +185,16 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
   }), [
     isLibraryCollectionBypassed, JSON.stringify(libraryCode), JSON.stringify(collectionCode),
     effectiveBisac, effectiveGeo, effectiveDei, effectiveItemType, excludedLibraries,
-    excludedPreviousLibraries, statusList.join(","), criteria,
+    excludedPreviousLibraries, effectiveStatuses, criteria,
   ]);
 
   const transferData = useTransferTargetsData(params, isFocused);
 
-  // Clear: reset every slider and the status filter, as Cultivate's Clear does.
+  // Clear: reset every slider. Status is cleared with the other filters in the From panel.
   const hasCriteriaValues =
     (Object.keys(CLEARED_CRITERIA) as (keyof TransferCriteria)[]).some(
       (key) => (criteria[key] || CLEARED_CRITERIA[key]) !== CLEARED_CRITERIA[key],
-    ) || statusFilterEnabled || statusList.length > 0;
+    );
   // No criteria set: every item in scope counts, which new users don't expect.
   const noCriteria = (Object.keys(CLEARED_CRITERIA) as (keyof TransferCriteria)[]).every(
     (key) => (criteria[key] || CLEARED_CRITERIA[key]) === CLEARED_CRITERIA[key],
@@ -222,8 +226,6 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
     setSnapLoading(null);
     setSnapped(null);
     setCriteria(CLEARED_CRITERIA);
-    setStatusFilterEnabled(false);
-    setStatusType([]);
     setSnapNotice(null);
   }, []);
 
@@ -275,14 +277,14 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
   const [settingsVisible, setSettingsVisible] = useState(false);
   // Panels follow the "Allow simultaneous panel expansion" setting, as in Cultivate.
   const [expandedPanels, setExpandedPanels] = useState<Record<PanelKey, boolean>>({
-    libraryCollection: false,
+    ...ALL_COLLAPSED,
     criteria: true,
     summary: true,
   });
   const setPanelExpanded = useCallback((panel: PanelKey, expanded: boolean) => {
     setExpandedPanels((previous) => {
       if (expanded && !allowSimultaneousPanelExpansion) {
-        return { libraryCollection: false, criteria: false, summary: false, [panel]: true };
+        return { ...ALL_COLLAPSED, [panel]: true };
       }
       return { ...previous, [panel]: expanded };
     });
@@ -291,8 +293,8 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
     if (allowSimultaneousPanelExpansion) return;
     // Keep only one panel open when the setting is switched off.
     setExpandedPanels((previous) => {
-      const open = (["summary", "criteria", "libraryCollection"] as PanelKey[]).find((key) => previous[key]);
-      return { libraryCollection: false, criteria: false, summary: false, ...(open ? { [open]: true } : {}) };
+      const open = (["summary", "criteria", "destination", "libraryCollection"] as PanelKey[]).find((key) => previous[key]);
+      return { ...ALL_COLLAPSED, ...(open ? { [open]: true } : {}) };
     });
   }, [allowSimultaneousPanelExpansion]);
   const [scrollEnabled, setScrollEnabled] = useState(true);
@@ -333,8 +335,8 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
         <View style={themedStyles.intro} accessibilityRole="summary">
           <Ionicons name="swap-horizontal-outline" size={18} color={colours.primary} />
           <Text style={themedStyles.introText}>
-            Build a transfer plan: choose the libraries items come from and the library they're going to,
-            set which items qualify, then save them as a crop to act on.
+            Build a transfer plan: choose where items come from and, if you know it, where they're going.
+            Then set which items qualify and save them as a crop to act on.
           </Text>
           <IconButton icon="close" variant="ghost" size="sm" accessibilityLabel="Dismiss transfer planner introduction"
             onPress={dismissIntro} />
@@ -360,14 +362,26 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
           onDeiChange={(code: string | string[]) => updateDefaults({ deiCode: code })}
           itemTypeCode={itemTypeCode}
           onItemTypeChange={(code: string | string[]) => updateDefaults({ itemTypeCode: code })}
-          notAvailableAt={notAvailableAt}
-          onNotAvailableAtChange={(codes: string[]) => patchAnalyzeDefaults({ notAvailableAt: codes })}
-          neverBorrowedAt={neverBorrowedAt}
-          onNeverBorrowedAtChange={(codes: string[]) => patchAnalyzeDefaults({ neverBorrowedAt: codes })}
+          statusCodes={statusCodes}
+          onStatusChange={setStatusCodes}
           isLibraryCollectionBypassed={isLibraryCollectionBypassed}
-          panelTitle="1. From and to"
-          forceExcludedLibrariesFilter
-          excludedLibrariesHint="Going to another library? Choose it under Not Available at, so the plan leaves out titles it already holds."
+          panelTitle="1. From"
+        />
+      ),
+    },
+    {
+      key: "destinationPanel",
+      render: () => (
+        <TransferDestinationPanel
+          notAvailableAt={notAvailableAt}
+          onNotAvailableAtChange={(codes) => patchAnalyzeDefaults({ notAvailableAt: codes })}
+          neverBorrowedAt={neverBorrowedAt}
+          onNeverBorrowedAtChange={(codes) => patchAnalyzeDefaults({ neverBorrowedAt: codes })}
+          bypassed={isDestinationBypassed}
+          onBypassChange={setIsDestinationBypassed}
+          itemsLeft={transferData.data && !transferData.stale ? transferData.data.totals.totalItems : null}
+          expanded={expandedPanels.destination}
+          onExpandedChange={(expanded) => setPanelExpanded("destination", expanded)}
         />
       ),
     },
@@ -376,7 +390,7 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
       render: () => (
         <Panel
           collapsible
-          title="2. Which items"
+          title="3. Which items"
           summary={describeCriteria(criteria)}
           expanded={expandedPanels.criteria}
           onExpandedChange={(expanded) => setPanelExpanded("criteria", expanded)}
@@ -443,10 +457,8 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
             geography={effectiveGeo}
             notAvailableAt={effectiveNotAvailableAt}
             neverBorrowedAt={effectiveNeverBorrowedAt}
-            statusType={statusType}
-            onStatusTypeChange={setStatusType}
-            isStatusFilterEnabled={statusFilterEnabled}
-            onStatusFilterEnabledChange={setStatusFilterEnabled}
+            statusType={effectiveStatuses as FindStatusType[]}
+            hideStatusFilter
             isLibraryCollectionBypassed={isLibraryCollectionBypassed}
             isAuthorTitleBypassed
             onScrollDisable={() => setScrollEnabled(false)}

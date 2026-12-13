@@ -12,6 +12,7 @@ import {
   fetchBisacCodes,
   fetchItemTypeCounts,
   fetchItemsCount,
+  fetchStatusCounts,
   fetchTransactionLocationCodes,
 } from "../api/libraryCollectionStats";
 import { fetchGeographicLocations } from "../api/geographicLocations";
@@ -22,6 +23,12 @@ import { usePreferences } from "../context/CultivatePreferences";
 import { useSettings } from "../context/EndpointSettings";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
+import {
+  ALL_STATUSES,
+  ITEM_STATUSES,
+  describeStatuses,
+  normalizeStatuses,
+} from "../constants/itemStatuses";
 import { lightColours, darkColours } from "../styles/colours";
 import { IconButton } from "./Button";
 import {
@@ -104,13 +111,15 @@ interface LibraryCollectionPanelProps {
   neverBorrowedAt?: string[];
   onNeverBorrowedAtChange?: (codes: string[]) => void;
   isLibraryCollectionBypassed?: boolean;
+  /** Item statuses to include; empty means all. The picker shows only when onStatusChange is set. */
+  statusCodes?: string[];
+  onStatusChange?: (codes: string[]) => void;
   /** Panel title. Defaults to "Library & Collection". */
   panelTitle?: string;
-  /** Show "Not available at" / "Never borrowed at" even when the setting is off. */
-  forceExcludedLibrariesFilter?: boolean;
-  /** Short hint shown under the "Not available at" / "Never borrowed at" pickers. */
-  excludedLibrariesHint?: string;
 }
+
+const NO_STATUSES: string[] = [];
+const NO_LOCATIONS: string[] = [];
 
 const LibraryCollectionSelector = ({
   libraryCode,
@@ -137,14 +146,14 @@ const LibraryCollectionSelector = ({
   // Item type
   itemTypeCode = DEFAULT_ITEM_TYPE_CODE,
   onItemTypeChange,
-  notAvailableAt = [],
+  notAvailableAt = NO_LOCATIONS,
   onNotAvailableAtChange,
-  neverBorrowedAt = [],
+  neverBorrowedAt = NO_LOCATIONS,
   onNeverBorrowedAtChange,
   isLibraryCollectionBypassed = false,
+  statusCodes = NO_STATUSES,
+  onStatusChange,
   panelTitle = "Library & Collection",
-  forceExcludedLibrariesFilter = false,
-  excludedLibrariesHint,
 }: LibraryCollectionPanelProps) => {
   const {
     colours,
@@ -152,9 +161,8 @@ const LibraryCollectionSelector = ({
     showGeographicFilter,
     showDeiFilter,
     showItemTypeFilter,
-    showExcludedLibrariesFilter: showExcludedLibrariesSetting,
+    showExcludedLibrariesFilter,
   } = useTheme();
-  const showExcludedLibrariesFilter = forceExcludedLibrariesFilter || showExcludedLibrariesSetting;
   const themedStyles = styles(colours);
 
   // Get preferences context
@@ -232,6 +240,22 @@ const LibraryCollectionSelector = ({
   // Update itemCount to use the new interface
   const [itemCount, setItemCount] = useState<ItemsCount | null>(null);
   const [countLoading, setCountLoading] = useState(false);
+  const [statusCounts, setStatusCounts] = useState<Record<
+    string,
+    number
+  > | null>(null);
+  const statusOptions = useMemo(
+    () => [
+      { label: "All Statuses", value: ALL_STATUSES, exclusive: true },
+      ...ITEM_STATUSES.map(({ label, value }) => {
+        const count = statusCounts?.[value];
+        return count === undefined
+          ? { label, value }
+          : { label: `${label} (${count})`, value, count };
+      }),
+    ],
+    [statusCounts],
+  );
 
   const [internalIsExpanded, setInternalIsExpanded] = useState(false);
   const isExpanded = externalExpanded ?? internalIsExpanded;
@@ -805,6 +829,7 @@ const LibraryCollectionSelector = ({
     selectedDei,
     notAvailableAt,
     neverBorrowedAt,
+    statusCodes,
     isLibraryCollectionBypassed,
     serverlessUrl,
     showItemTypeFilter,
@@ -861,6 +886,7 @@ const LibraryCollectionSelector = ({
     }
     onNotAvailableAtChange?.([]);
     onNeverBorrowedAtChange?.([]);
+    onStatusChange?.([]);
     setIsBypassed(false); // Reset bypass when clearing
   };
 
@@ -921,7 +947,8 @@ const LibraryCollectionSelector = ({
   const hasSelections = () =>
     hasFilterSelections() ||
     notAvailableAt.length > 0 ||
-    neverBorrowedAt.length > 0;
+    neverBorrowedAt.length > 0 ||
+    statusCodes.length > 0;
 
   // Shared filter params for the panel total and the item type counts
   const buildSelectionCountParams = (): any => {
@@ -1023,6 +1050,9 @@ const LibraryCollectionSelector = ({
       if (excludedPreviousLocations.length > 0) {
         params.excludedPreviousLibraries = excludedPreviousLocations;
       }
+      if (statusCodes.length > 0) {
+        params.statusType = statusCodes;
+      }
     }
 
     return params;
@@ -1065,8 +1095,44 @@ const LibraryCollectionSelector = ({
     selectedItemType,
     notAvailableAt,
     neverBorrowedAt,
+    statusCodes,
     isLibraryCollectionBypassed,
     serverlessUrl,
+  ]);
+
+  // Count each status under every other filter selection, for the Status picker
+  const showStatusFilter = Boolean(onStatusChange);
+  useEffect(() => {
+    if (!showStatusFilter || !serverlessUrl) return;
+    const controller = new AbortController();
+
+    fetchStatusCounts(
+      serverlessUrl,
+      buildSelectionCountParams(),
+      controller.signal,
+    )
+      .then((counts) => {
+        if (!controller.signal.aborted) setStatusCounts(counts);
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        console.error("Error fetching status counts:", error);
+        setStatusCounts(null);
+      });
+
+    return () => controller.abort();
+  }, [
+    libraryCode,
+    collectionCode,
+    bisacCode,
+    geoCode,
+    selectedDei,
+    selectedItemType,
+    notAvailableAt,
+    neverBorrowedAt,
+    isLibraryCollectionBypassed,
+    serverlessUrl,
+    showStatusFilter,
   ]);
 
   // NEW: Helper function to get filter summary - updated to handle arrays
@@ -1178,6 +1244,11 @@ const LibraryCollectionSelector = ({
       filters.push(`Type: ${selectedItemType}`);
     }
 
+    const statusSummary = describeStatuses(statusCodes);
+    if (statusSummary) {
+      filters.push(`Status: ${statusSummary}`);
+    }
+
     // Add "Not available at" / "Never borrowed at" exclusions
     if (showExcludedLibrariesFilter) {
       const describeLocations = (prefix: string, values: string[]) => {
@@ -1272,7 +1343,9 @@ const LibraryCollectionSelector = ({
             size="sm"
             variant={isBypassed ? "primary" : "ghost"}
             onPress={handleBypass}
-            disabled={!hasFilterSelections() && !isBypassed}
+            disabled={
+              !hasFilterSelections() && statusCodes.length === 0 && !isBypassed
+            }
           />
 
           {/* Clear button */}
@@ -1345,6 +1418,21 @@ const LibraryCollectionSelector = ({
             )}
           </View>
 
+          {onStatusChange && (
+            <View style={themedStyles.inputGroup}>
+              <CustomPicker
+                value={statusCodes.length > 0 ? statusCodes : [ALL_STATUSES]}
+                onValueChange={(value) =>
+                  onStatusChange(normalizeStatuses(value))
+                }
+                options={statusOptions}
+                label="Status"
+                multiple={true}
+                disabled={isBypassed}
+              />
+            </View>
+          )}
+
           {showExcludedLibrariesFilter &&
             onNotAvailableAtChange &&
             onNeverBorrowedAtChange && (
@@ -1393,11 +1481,6 @@ const LibraryCollectionSelector = ({
                     />
                   )}
                 </View>
-                {excludedLibrariesHint ? (
-                  <Text style={themedStyles.excludedLibrariesHint}>
-                    {excludedLibrariesHint}
-                  </Text>
-                ) : null}
               </>
             )}
 
@@ -1567,12 +1650,6 @@ const styles = (colours: typeof lightColours) =>
       marginLeft: 10,
       fontSize: webTextSize(14),
       color: colours.text,
-    },
-    excludedLibrariesHint: {
-      fontSize: webTextSize(12),
-      color: colours.textSecondary,
-      marginTop: -4,
-      marginBottom: 8,
     },
     errorText: {
       fontSize: webTextSize(13),

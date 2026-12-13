@@ -77,6 +77,8 @@ interface TransferFilterInputsProps {
   onStatusFilterEnabledChange?: (enabled: boolean) => void;
   // Controlled value for the status filter toggle
   isStatusFilterEnabled?: boolean;
+  /** Hide the status controls when the screen has its own; statusType still filters. */
+  hideStatusFilter?: boolean;
   // NEW: Add bypass state props
   isLibraryCollectionBypassed?: boolean;
   isAuthorTitleBypassed?: boolean;
@@ -120,6 +122,7 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
   onStatusTypeChange,
   onStatusFilterEnabledChange,
   isStatusFilterEnabled = false,
+  hideStatusFilter = false,
   // NEW: Add bypass state parameters
   isLibraryCollectionBypassed = false,
   isAuthorTitleBypassed = false,
@@ -614,17 +617,19 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
 
   return (
     <>
-      <View style={themedStyles.statusToggleRow}>
-        <Text style={themedStyles.inputLabel}>Filter by Item Status</Text>
-        <Switch
-          value={isStatusFilterEnabled}
-          onValueChange={handleStatusToggle}
-          trackColor={{ false: "#cccccc", true: "#ec008c" }}
-          thumbColor={isStatusFilterEnabled ? "#ffffff" : "#f4f3f4"}
-        />
-      </View>
+      {!hideStatusFilter && (
+        <View style={themedStyles.statusToggleRow}>
+          <Text style={themedStyles.inputLabel}>Filter by Item Status</Text>
+          <Switch
+            value={isStatusFilterEnabled}
+            onValueChange={handleStatusToggle}
+            trackColor={{ false: "#cccccc", true: "#ec008c" }}
+            thumbColor={isStatusFilterEnabled ? "#ffffff" : "#f4f3f4"}
+          />
+        </View>
+      )}
 
-      {isStatusFilterEnabled && (
+      {!hideStatusFilter && isStatusFilterEnabled && (
         <View style={themedStyles.inputGroup}>
           <CustomPicker
             value={statusType || []}

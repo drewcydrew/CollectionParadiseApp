@@ -592,7 +592,7 @@ export type ItemsCountParams = CountParams & {
   doa?: boolean;
 };
 
-/** Builds the /count URL (shared by fetchItemsCount and fetchItemTypeCounts). */
+/** Builds the /count URL (shared by fetchItemsCount, fetchItemTypeCounts and fetchStatusCounts). */
 const buildItemsCountUrl = (serverlessUrl: string, params?: ItemsCountParams, extraParams: string[] = []): string => {
   // Build the API request URL with optional query parameters
   let url = `${serverlessUrl}/count`;
@@ -883,4 +883,31 @@ export const fetchItemTypeCounts = async (
     const safeCount = Number.isFinite(count) ? count : 0;
     return [{ label: `${value} (${safeCount})`, value, count: safeCount }];
   });
+};
+
+/**
+ * Fetches per-status counts under the same filters as fetchItemsCount (any
+ * status selection is ignored so every status keeps a count). Returns null if
+ * the server doesn't support the breakdown.
+ */
+export const fetchStatusCounts = async (
+  serverlessUrl: string,
+  params?: ItemsCountParams,
+  signal?: AbortSignal,
+): Promise<Record<string, number> | null> => {
+  const { statusType: _ignored, ...rest } = params ?? {};
+  const url = buildItemsCountUrl(serverlessUrl, rest, ["groupBy=status"]);
+  const response = await fetch(url, { signal });
+  await handleApiError(response);
+  const data = await response.json();
+  if (data && typeof data === "object" && data.error) {
+    throw new Error(data.error);
+  }
+  if (!Array.isArray(data?.statuses)) return null;
+  return Object.fromEntries(
+    data.statuses.map(([status, count]: [string, number]) => [
+      status,
+      Number(count) || 0,
+    ]),
+  );
 };
