@@ -774,6 +774,7 @@ function TabNavigator() {
           }}
         />
 
+        {/* Deliberately not linked from the tabs or splash screen; opened by route (/tabs/TransferTargets). */}
         <Tab.Screen
           name="TransferTargets"
           component={TransferTargetsScreen}
@@ -785,6 +786,8 @@ function TabNavigator() {
             tabBarIcon: ({ color, size }) => (
               <Ionicons name="swap-horizontal-outline" size={size} color={color} />
             ),
+            tabBarButton: () => null,
+            tabBarItemStyle: { display: "none" as const, width: 0 },
           }}
         />
       </Tab.Navigator>

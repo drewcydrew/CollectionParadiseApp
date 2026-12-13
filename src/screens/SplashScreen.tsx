@@ -47,8 +47,7 @@ const SplashScreen = () => {
       | "Cultivate"
       | "Harvest"
       | "Analysis"
-      | "Targets"
-      | "TransferTargets",
+      | "Targets",
   ) => {
     navigation.navigate("MainTabs", { screen: tabName } as any);
   };
@@ -289,55 +288,6 @@ const SplashScreen = () => {
                     ]}
                   >
                     Create and manage collection targets
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            </View>
-
-            <View
-              style={[
-                themedStyles.navButtonWrapper,
-                isWeb
-                  ? themedStyles.webNavButtonWrapper
-                  : themedStyles.nativeNavButtonWrapper,
-              ]}
-            >
-              <TouchableOpacity
-                style={[
-                  themedStyles.navButton,
-                  themedStyles.targetsButton,
-                  isWeb
-                    ? themedStyles.webNavButton
-                    : themedStyles.nativeNavButton,
-                  isCompactWeb && themedStyles.webNavButtonCompact,
-                ]}
-                onPress={() => navigateToTab("TransferTargets")}
-              >
-                <View style={themedStyles.accentBarCoral} />
-                <Ionicons
-                  name="swap-horizontal-outline"
-                  size={cardIconSize}
-                  color={tintedCardTextColor}
-                  style={themedStyles.buttonIcon}
-                />
-                <View style={themedStyles.buttonTextContainer}>
-                  <Text
-                    style={[
-                      themedStyles.buttonTitle,
-                      isCompactWeb && themedStyles.buttonTitleCompact,
-                      { color: tintedCardTextColor },
-                    ]}
-                  >
-                    Transfer Planner
-                  </Text>
-                  <Text
-                    style={[
-                      themedStyles.buttonDescription,
-                      isCompactWeb && themedStyles.buttonDescriptionCompact,
-                      { color: tintedCardSubTextColor },
-                    ]}
-                  >
-                    Plan which items to move between libraries and save them as crops
                   </Text>
                 </View>
               </TouchableOpacity>
