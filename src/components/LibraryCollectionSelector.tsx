@@ -104,6 +104,12 @@ interface LibraryCollectionPanelProps {
   neverBorrowedAt?: string[];
   onNeverBorrowedAtChange?: (codes: string[]) => void;
   isLibraryCollectionBypassed?: boolean;
+  /** Panel title. Defaults to "Library & Collection". */
+  panelTitle?: string;
+  /** Show "Not available at" / "Never borrowed at" even when the setting is off. */
+  forceExcludedLibrariesFilter?: boolean;
+  /** Short hint shown under the "Not available at" / "Never borrowed at" pickers. */
+  excludedLibrariesHint?: string;
 }
 
 const LibraryCollectionSelector = ({
@@ -136,6 +142,9 @@ const LibraryCollectionSelector = ({
   neverBorrowedAt = [],
   onNeverBorrowedAtChange,
   isLibraryCollectionBypassed = false,
+  panelTitle = "Library & Collection",
+  forceExcludedLibrariesFilter = false,
+  excludedLibrariesHint,
 }: LibraryCollectionPanelProps) => {
   const {
     colours,
@@ -143,8 +152,9 @@ const LibraryCollectionSelector = ({
     showGeographicFilter,
     showDeiFilter,
     showItemTypeFilter,
-    showExcludedLibrariesFilter,
+    showExcludedLibrariesFilter: showExcludedLibrariesSetting,
   } = useTheme();
+  const showExcludedLibrariesFilter = forceExcludedLibrariesFilter || showExcludedLibrariesSetting;
   const themedStyles = styles(colours);
 
   // Get preferences context
@@ -1238,7 +1248,7 @@ const LibraryCollectionSelector = ({
   return (
     <Panel
       style={themedStyles.container}
-      title="Library & Collection"
+      title={panelTitle}
       summary={getCollapsedSummary()}
       collapsible
       expanded={isExpanded}
@@ -1383,6 +1393,11 @@ const LibraryCollectionSelector = ({
                     />
                   )}
                 </View>
+                {excludedLibrariesHint ? (
+                  <Text style={themedStyles.excludedLibrariesHint}>
+                    {excludedLibrariesHint}
+                  </Text>
+                ) : null}
               </>
             )}
 
@@ -1552,6 +1567,12 @@ const styles = (colours: typeof lightColours) =>
       marginLeft: 10,
       fontSize: webTextSize(14),
       color: colours.text,
+    },
+    excludedLibrariesHint: {
+      fontSize: webTextSize(12),
+      color: colours.textSecondary,
+      marginTop: -4,
+      marginBottom: 8,
     },
     errorText: {
       fontSize: webTextSize(13),

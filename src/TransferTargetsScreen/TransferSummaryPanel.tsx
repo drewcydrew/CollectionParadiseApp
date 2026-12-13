@@ -69,9 +69,10 @@ export const describeCriteria = (criteria: TransferCriteria) =>
   CRITERION_ORDER.map((key) => describeCriterion(criteria, key)).join(" · ");
 
 const HELP_TEXT = [
-  "An item is a transfer candidate when it meets all three criteria: Age (how long ago it was created), Use (how many times it has been borrowed) and Activity (how long since it was last borrowed or used). For example, older items that were borrowed often but have not moved for a year.",
-  "Each library card also shows how many of its items meet each criterion on its own (Age, Use, Activity). The smallest of these is the criterion that limits the selection most: relax its slider in Transfer Criteria to widen it.",
-  "Tap library or collection cards to target them. Save on the bar saves every candidate in the targeted libraries and collections as one crop. Save on a card saves that card's candidates within the current targeting.",
+  "A transfer plan is a crop of items to move. Build it in order: 1. From and to: choose the libraries and collections items come from, and the library they're going to. 2. Which items: set the criteria, or use Snap to. 3. Choose and save: pick cards, then save the plan as a crop or spreadsheet.",
+  "An item qualifies when it meets all three criteria: Age (how long ago it was created), Use (how many times it has been borrowed) and Activity (how long since it was last borrowed or used). Each library card shows how many items meet each criterion on its own; the smallest is the one limiting the plan most.",
+  "There is no separate destination setting: choose the destination under Not available at, so the plan leaves out titles it already holds. Never borrowed at also leaves out titles its borrowers have already had.",
+  "Tap cards to narrow the plan to particular libraries and collections. Save on the bar saves everything in the plan; Save on a card saves just that card. A saved crop remembers the plan, so refreshing it later re-runs it with the same settings.",
 ];
 
 const emptyCounts = (): TransferTargetsCounts => ({
@@ -226,7 +227,7 @@ const TransferSummaryPanel: React.FC<Props> = ({
     ) : (
       codes.map((code) => (
         <Pressable key={code} onPress={() => onRemove(code)} style={themed.selectionChip}
-          accessibilityRole="button" accessibilityLabel={`Stop targeting ${code}`}>
+          accessibilityRole="button" accessibilityLabel={`Remove ${code} from the plan`}>
           <Text style={themed.selectionChipText}>{code} ✕</Text>
         </Pressable>
       ))
@@ -246,7 +247,7 @@ const TransferSummaryPanel: React.FC<Props> = ({
     <View style={themed.container}>
       <Panel
         collapsible
-        title="Library, Collection, and Transfer Summary"
+        title="3. Choose and save"
         summary={hasData ? `${scopeCounts.matchingItems.toLocaleString("en-US")} candidates · ${criteriaSummary}` : criteriaSummary}
         expanded={expanded}
         onExpandedChange={setExpanded}
@@ -270,8 +271,8 @@ const TransferSummaryPanel: React.FC<Props> = ({
         >
           <View style={themed.selectionBar} testID="transfer-selection-bar">
             <View style={themed.selectionRow}>
-              <Text style={themed.selectionLabel}>Targeting</Text>
-              <Text style={themed.selectionHint}>Tap cards to choose which libraries and collections to save.</Text>
+              <Text style={themed.selectionLabel}>In this plan</Text>
+              <Text style={themed.selectionHint}>Tap cards to narrow the plan to particular libraries and collections. With none chosen, the plan covers everything above.</Text>
             </View>
             <View style={themed.selectionRow}>
               <View style={themed.selectionGroup}>
@@ -297,7 +298,7 @@ const TransferSummaryPanel: React.FC<Props> = ({
                 <Text style={themed.selectionChipText}>Hide cards with no candidates</Text>
               </Pressable>
               {(libraries.length > 0 || collections.length > 0) && (
-                <Button label="Clear targeting" size="sm" variant="secondary"
+                <Button label="Clear choices" size="sm" variant="secondary"
                   onPress={() => { setLibraries([]); setCollections([]); }} />
               )}
               <Button
@@ -306,7 +307,7 @@ const TransferSummaryPanel: React.FC<Props> = ({
                 size="sm"
                 onPress={() => openCrop(selection)}
                 disabled={!hasData || cropSave.isSaving || toolbarReason !== null}
-                accessibilityLabel="Save transfer candidates in the targeted scope as a crop"
+                accessibilityLabel="Save the transfer plan as a crop or spreadsheet"
               />
             </View>
             {hasData && toolbarReason && <Text style={themed.selectionHint}>{toolbarReason}</Text>}
@@ -318,7 +319,7 @@ const TransferSummaryPanel: React.FC<Props> = ({
             accessibilityState={{ expanded: helpOpen }}
             style={themed.filterCheckbox}
           >
-            <Text style={themed.selectionChipText}>{helpOpen ? "▾" : "▸"} How transfer targeting works</Text>
+            <Text style={themed.selectionChipText}>{helpOpen ? "▾" : "▸"} How transfer planning works</Text>
           </Pressable>
           {helpOpen && (
             <View style={{ gap: 4 }}>

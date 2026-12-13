@@ -34,6 +34,7 @@ type NavigationProp = CompositeNavigationProp<
 type Props = { navigation: NavigationProp };
 
 const CRITERIA_STORAGE_KEY = "transferTargetsCriteria";
+const INTRO_DISMISSED_KEY = "transferPlannerIntroDismissed";
 
 /** Starting point: once popular (borrowed 15+ times), now quiet for over a year, at least 5 years old. */
 const DEFAULT_CRITERIA: TransferCriteria = {
@@ -82,7 +83,6 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
     showGeographicFilter,
     showDeiFilter,
     showItemTypeFilter,
-    showExcludedLibrariesFilter,
     allowSimultaneousPanelExpansion,
   } = useTheme();
   const themedStyles = useMemo(() => styles(colours), [colours]);
@@ -150,8 +150,9 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
   const effectiveGeo = applies(showGeographicFilter) ? joinCodes(geoCode, "ALL_GEO") : "";
   const effectiveDei = applies(showDeiFilter) ? joinCodes(deiCode, "ALL_DEI") : "";
   const effectiveItemType = applies(showItemTypeFilter) ? joinCodes(itemTypeCode, "ALL_ITEM_TYPES") : "";
-  const effectiveNotAvailableAt = applies(showExcludedLibrariesFilter) ? notAvailableAt : EMPTY_LOCATIONS;
-  const effectiveNeverBorrowedAt = applies(showExcludedLibrariesFilter) ? neverBorrowedAt : EMPTY_LOCATIONS;
+  // The destination filters are always shown on this screen (see forceExcludedLibrariesFilter below).
+  const effectiveNotAvailableAt = applies(true) ? notAvailableAt : EMPTY_LOCATIONS;
+  const effectiveNeverBorrowedAt = applies(true) ? neverBorrowedAt : EMPTY_LOCATIONS;
   const excludedLibraries = joinCodes(effectiveNotAvailableAt, "NONE");
   const excludedPreviousLibraries = joinCodes(effectiveNeverBorrowedAt, "NONE");
   const statusList = statusFilterEnabled
@@ -190,6 +191,24 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
     (Object.keys(CLEARED_CRITERIA) as (keyof TransferCriteria)[]).some(
       (key) => (criteria[key] || CLEARED_CRITERIA[key]) !== CLEARED_CRITERIA[key],
     ) || statusFilterEnabled || statusList.length > 0;
+  // No criteria set: every item in scope counts, which new users don't expect.
+  const noCriteria = (Object.keys(CLEARED_CRITERIA) as (keyof TransferCriteria)[]).every(
+    (key) => (criteria[key] || CLEARED_CRITERIA[key]) === CLEARED_CRITERIA[key],
+  );
+
+  // One-line intro, dismissible and remembered.
+  const [introDismissed, setIntroDismissed] = useState(true);
+  useEffect(() => {
+    AsyncStorage.getItem(INTRO_DISMISSED_KEY)
+      .then((value) => setIntroDismissed(value === "true"))
+      .catch(() => setIntroDismissed(false));
+  }, []);
+  const dismissIntro = () => {
+    setIntroDismissed(true);
+    AsyncStorage.setItem(INTRO_DISMISSED_KEY, "true").catch((error) =>
+      console.warn("[TransferTargets] Could not save intro state:", error));
+  };
+
   const [snapNotice, setSnapNotice] = useState<{ tone: "info" | "warning"; text: string } | null>(null);
   // Which target is being fetched, and which one the sliders currently match.
   const [snapLoading, setSnapLoading] = useState<number | null>(null);
@@ -292,9 +311,9 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
       headerRight: () => (
         <View style={{ flexDirection: "row", alignItems: "center", marginRight: 12, gap: 8 }}>
           <IconButton icon="help-circle-outline" variant="ghost" size="sm"
-            accessibilityLabel="Open transfer targets help" onPress={handleOpenHelp} />
+            accessibilityLabel="Open transfer planner help" onPress={handleOpenHelp} />
           <IconButton icon="settings-outline" variant="ghost" size="sm"
-            accessibilityLabel="Open transfer targets settings" onPress={() => setSettingsVisible(true)} />
+            accessibilityLabel="Open transfer planner settings" onPress={() => setSettingsVisible(true)} />
         </View>
       ),
     });
@@ -308,6 +327,20 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
   }, []);
 
   const sections = [
+    ...(introDismissed ? [] : [{
+      key: "intro",
+      render: () => (
+        <View style={themedStyles.intro} accessibilityRole="summary">
+          <Ionicons name="swap-horizontal-outline" size={18} color={colours.primary} />
+          <Text style={themedStyles.introText}>
+            Build a transfer plan: choose the libraries items come from and the library they're going to,
+            set which items qualify, then save them as a crop to act on.
+          </Text>
+          <IconButton icon="close" variant="ghost" size="sm" accessibilityLabel="Dismiss transfer planner introduction"
+            onPress={dismissIntro} />
+        </View>
+      ),
+    }]),
     {
       key: "libraryCollectionPanel",
       render: () => (
@@ -332,6 +365,9 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
           neverBorrowedAt={neverBorrowedAt}
           onNeverBorrowedAtChange={(codes: string[]) => patchAnalyzeDefaults({ neverBorrowedAt: codes })}
           isLibraryCollectionBypassed={isLibraryCollectionBypassed}
+          panelTitle="1. From and to"
+          forceExcludedLibrariesFilter
+          excludedLibrariesHint="Going to another library? Choose it under Not Available at, so the plan leaves out titles it already holds."
         />
       ),
     },
@@ -340,7 +376,7 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
       render: () => (
         <Panel
           collapsible
-          title="Transfer Criteria"
+          title="2. Which items"
           summary={describeCriteria(criteria)}
           expanded={expandedPanels.criteria}
           onExpandedChange={(expanded) => setPanelExpanded("criteria", expanded)}
@@ -373,6 +409,11 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
             </View>
           }
         >
+          {noCriteria && !snapNotice ? (
+            <Text style={themedStyles.snapNotice} accessibilityLiveRegion="polite">
+              No criteria set, so every item in scope counts. Move the sliders or use Snap to.
+            </Text>
+          ) : null}
           {snapNotice ? (
             <Text
               style={[themedStyles.snapNotice, snapNotice.tone === "warning" && themedStyles.snapNoticeWarning]}
@@ -444,8 +485,9 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
         modalVisible={settingsVisible}
         setModalVisible={setSettingsVisible}
         showFloatingButton={false}
-        title="Transfer Targets Settings"
-        subtitle="Choose which library and collection filters to show, panel expansion, and slider indicators."
+        title="Transfer Planner Settings"
+        subtitle="Choose which library and collection filters to show, panel expansion, and slider indicators. Not Available at and Never borrowed at are always shown here."
+        hideExcludedLibrariesToggle
       />
     </View>
   );
@@ -469,6 +511,18 @@ const styles = (colours: typeof lightColours) =>
       marginBottom: 8,
     },
     snapNoticeWarning: { color: colours.warning },
+    intro: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      backgroundColor: colours.panelBackground,
+      borderRadius: 8,
+      borderLeftWidth: 4,
+      borderLeftColor: colours.primary,
+      paddingLeft: 12,
+      paddingVertical: 6,
+    },
+    introText: { flex: 1, fontSize: 13, color: colours.text },
   });
 
 export default TransferTargetsScreen;

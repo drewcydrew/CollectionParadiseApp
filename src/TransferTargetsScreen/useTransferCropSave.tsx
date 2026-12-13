@@ -53,6 +53,13 @@ type Pending = {
   criteriaSummary: string;
 };
 
+/** "Not available at" libraries act as the plan's destination. */
+const destinationsOf = (query: ResultsParams): string[] =>
+  String(query.excludedLibraries ?? "")
+    .split(",")
+    .map((code) => code.trim())
+    .filter((code) => code && code !== "NONE");
+
 const shortList = (codes: string[], max = 2) =>
   codes.length <= max ? codes.join(", ") : `${codes.slice(0, max).join(", ")} +${codes.length - max} more`;
 
@@ -107,7 +114,13 @@ export const useTransferCropSave = (params: ResultsParams) => {
     const collections = Array.from(new Set(options.pairs.map((pair) => pair.collectionCode)));
     const where = `${scope.libraries.length ? shortList(scope.libraries, 3) : "all libraries"} in ${
       scope.collections.length ? shortList(scope.collections, 3) : "all collections"}`;
-    const nameScope = [shortList(collections), libraries.length ? `at ${shortList(libraries)}` : ""]
+    const destinations = destinationsOf(query);
+    const destination = destinations.length === 1 ? destinations[0] : null;
+    const destinationText = destination
+      ? `not held at ${destination}`
+      : destinations.length > 1 ? `not held at ${destinations.length} libraries` : "";
+    const criteriaSummary = [options.criteriaSummary, destinationText].filter(Boolean).join(" · ");
+    const nameScope = [shortList(collections), libraries.length ? `${destination ? "from" : "at"} ${shortList(libraries)}` : ""]
       .filter(Boolean)
       .join(" ");
     setPending({
@@ -115,10 +128,11 @@ export const useTransferCropSave = (params: ResultsParams) => {
       pairs: options.pairs,
       estimate: options.estimate,
       where,
-      summary: [where, options.criteriaSummary].filter(Boolean).join(" — "),
-      criteriaSummary: options.criteriaSummary,
+      summary: [where, criteriaSummary].filter(Boolean).join(" — "),
+      criteriaSummary,
     });
-    setCropName(`Transfers ${nameScope ? `${nameScope} ` : ""}${new Date().toLocaleDateString()}`);
+    const namePrefix = destination ? `Transfer to ${destination}:` : "Transfers";
+    setCropName(`${namePrefix} ${nameScope ? `${nameScope} ` : ""}${new Date().toLocaleDateString()}`);
     setCropType("Transfer");
     setAdvancedOpen(false);
     setError(null);

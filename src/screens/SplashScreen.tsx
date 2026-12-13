@@ -328,7 +328,7 @@ const SplashScreen = () => {
                       { color: tintedCardTextColor },
                     ]}
                   >
-                    Transfers
+                    Transfer Planner
                   </Text>
                   <Text
                     style={[
@@ -337,7 +337,7 @@ const SplashScreen = () => {
                       { color: tintedCardSubTextColor },
                     ]}
                   >
-                    See where transfer candidates sit and save them as crops
+                    Plan which items to move between libraries and save them as crops
                   </Text>
                 </View>
               </TouchableOpacity>

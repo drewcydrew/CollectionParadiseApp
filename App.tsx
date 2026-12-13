@@ -780,7 +780,7 @@ function TabNavigator() {
           options={{
             tabBarLabel: "Transfers",
             headerTitle: () => (
-              <TabHeaderTitle title="Transfers" subtitle="Transfer targets" />
+              <TabHeaderTitle title="Transfers" subtitle="Transfer planner" />
             ),
             tabBarIcon: ({ color, size }) => (
               <Ionicons name="swap-horizontal-outline" size={size} color={color} />

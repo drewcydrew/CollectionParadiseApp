@@ -15,6 +15,8 @@ interface CultivateSettingsProps {
   title?: string;
   /** Line under the heading. */
   subtitle?: string;
+  /** Hide the Excluded Libraries Filter toggle (for screens that always show those filters). */
+  hideExcludedLibrariesToggle?: boolean;
 }
 
 const CultivateSettings: React.FC<CultivateSettingsProps> = ({
@@ -23,6 +25,7 @@ const CultivateSettings: React.FC<CultivateSettingsProps> = ({
   showFloatingButton = true,
   title = "Cultivate Settings",
   subtitle = "Manage Cultivate filters, panel expansion, and slider indicators.",
+  hideExcludedLibrariesToggle = false,
 }) => {
   // Internal state for modal visibility when not controlled externally
   const [internalModalVisible, setInternalModalVisible] =
@@ -164,6 +167,8 @@ const CultivateSettings: React.FC<CultivateSettingsProps> = ({
 
               <View style={themedStyles.rowDivider} />
 
+              {!hideExcludedLibrariesToggle && (
+                <>
               <View style={themedStyles.toggleRow}>
                 <View style={themedStyles.toggleText}>
                   <Text style={themedStyles.optionLabel}>
@@ -182,6 +187,8 @@ const CultivateSettings: React.FC<CultivateSettingsProps> = ({
               </View>
 
               <View style={themedStyles.rowDivider} />
+                </>
+              )}
 
               <View style={themedStyles.toggleRow}>
                 <View style={themedStyles.toggleText}>
