@@ -123,6 +123,9 @@ const STATUS_LABELS: Record<string, string> = {
   lost: "Lost",
   claimed: "Claimed",
   intransit: "In Transit",
+  available: "Available",
+  "on-loan": "On Loan",
+  holds: "On Hold",
 };
 
 const statusList = (statusType?: string | string[]): string[] =>
@@ -145,10 +148,9 @@ const criteriaParts = (input: CultivationReasonInput, isDisplay: boolean): strin
     else if (type === "tooold") range = rangeText(input.yearsOld, input.maxYearsOld, "months old");
     else if (type === "doa") range = rangeText(input.createdYears, input.maxWeedingCreatedYears, "months old");
     // A display search keeps the weeding filter only when a range narrows it.
-    if (!isDisplay || range) {
-      parts.push(WEEDING_LABELS[type] ?? type);
-      add(range);
-    }
+    if (!isDisplay || range) parts.push(WEEDING_LABELS[type] ?? type);
+    parts.push(...statusList(input.statusType));
+    add(range);
   } else if (input.mode === "find") {
     const statuses = statusList(input.statusType);
     parts.push(...(statuses.length ? statuses : ["Missing"]));

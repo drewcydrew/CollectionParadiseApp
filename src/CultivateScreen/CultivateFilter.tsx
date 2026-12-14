@@ -68,7 +68,6 @@ const FIND_STATUS_TYPES = [
   { label: "On Loan", value: "on-loan" },
   { label: "Assumed Lost", value: "lost" },
   { label: "Available", value: "available" },
-  { label: "Available Soon", value: "avail-soon" },
 ];
 
 const COUNT_STATUS_VALUES = new Set([
@@ -209,12 +208,18 @@ interface CultivateFilterProps {
   onTransferStatusTypeChange?: (
     type: FindStatusType | FindStatusType[],
   ) => void;
+  /** Statuses from the Library & Collection panel; part of the scope, like library. */
+  panelStatuses?: FindStatusType[];
+  /** The panel's Status filter is shown, so it replaces the Transfers one. */
+  isPanelStatusShown?: boolean;
 
   // Save / Load cultivation
   onSaveCultivation?: (name: string) => Promise<void>;
   cultivationSummary?: string;
   onLoadCultivation?: (cultivation: SavedCultivation) => void;
 }
+
+const NO_STATUSES: FindStatusType[] = [];
 
 const CultivateFilter: React.FC<CultivateFilterProps> = ({
   expanded: externalExpanded,
@@ -299,6 +304,8 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
   onSaveCultivation,
   cultivationSummary,
   onLoadCultivation,
+  panelStatuses = NO_STATUSES,
+  isPanelStatusShown = false,
 }) => {
   // States
   const [internalIsExpanded, setInternalIsExpanded] = useState(false);
@@ -455,10 +462,13 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
 
   // Fetch weeding statistics effect - modified to handle both library and collection arrays properly
   useEffect(() => {
+    // Ignore a slower, older request that finishes after a newer one
+    let isCurrent = true;
     const fetchWeedingStats = async () => {
       if (!isPreferencesReady || filterMode !== "weeding" || !serverlessUrl) {
         setWeedingStats(null);
         setWeedingDistributionData([]);
+        setWeedingLoading(false);
         return;
       }
 
@@ -499,6 +509,7 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
           geography: geography?.trim() || undefined, // Geography filter
           dei: dei?.trim() || undefined, // DEI filter
           itemType: itemType?.trim() || undefined,
+          ...(panelStatuses.length > 0 && { status: panelStatuses }),
           ...(excludedLibraryValues.length > 0 && {
             excludedLibraries: [...new Set(excludedLibraryValues)],
           }),
@@ -507,6 +518,7 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
           }),
         });
 
+        if (!isCurrent) return;
         setWeedingStats(stats);
 
         // Update distributionData based on filterType with new 2D array structure
@@ -527,20 +539,25 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
             setWeedingDistributionData([]);
         }
       } catch (error) {
+        if (!isCurrent) return;
         setWeedingStats(null);
         setWeedingDistributionData([]);
       } finally {
-        setWeedingLoading(false);
+        if (isCurrent) setWeedingLoading(false);
       }
     };
 
     fetchWeedingStats();
+    return () => {
+      isCurrent = false;
+    };
   }, [
     isPreferencesReady,
     libraryCode,
     collectionCode,
     filterType,
     filterMode,
+    panelStatuses,
     author,
     title,
     subject, // NEW: Add subject to dependencies
@@ -559,6 +576,8 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
 
   // Fetch find statistics effect - modified to handle both library and collection arrays properly
   useEffect(() => {
+    // Ignore a slower, older request that finishes after a newer one
+    let isCurrent = true;
     const fetchFindStats = async () => {
       if (
         !isPreferencesReady ||
@@ -568,6 +587,7 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
       ) {
         setFindStatistics(null);
         setAgeDistribution([]);
+        setFindLoading(false);
         return;
       }
 
@@ -654,18 +674,23 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
           }),
         });
 
+        if (!isCurrent) return;
         setFindStatistics(response);
         // Use the inactivity_distribution directly from the StatisticsResponse
         setAgeDistribution(response.inactivity_distribution || []);
       } catch (error) {
+        if (!isCurrent) return;
         setAgeDistribution([]);
         setFindStatistics(null);
       } finally {
-        setFindLoading(false);
+        if (isCurrent) setFindLoading(false);
       }
     };
 
     fetchFindStats();
+    return () => {
+      isCurrent = false;
+    };
   }, [
     isPreferencesReady,
     statusType,
@@ -766,7 +791,7 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
         (maxInactiveMonths && maxInactiveMonths !== "") ||
         (createdMonths && createdMonths !== "0") ||
         (maxCreatedMonths && maxCreatedMonths !== "") ||
-        transferStatusFilterEnabled
+        (transferStatusFilterEnabled && !isPanelStatusShown)
       );
     }
     return false;
@@ -774,6 +799,8 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
 
   // Modified count effect to respect both filter and library/collection bypass states - updated for arrays
   useEffect(() => {
+    // Ignore a slower, older request that finishes after a newer one
+    let isCurrent = true;
     const fetchCount = async () => {
       try {
         setCountLoading(true);
@@ -862,9 +889,10 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
 
           if (filterMode === "transfer") {
             // Transfer mode: no filterType — uses else-branch in fetchItemsCount
-            const normalizedStatuses = transferStatusFilterEnabled
-              ? normalizeCountStatuses(transferStatusType as string | string[])
-              : undefined;
+            const normalizedStatuses =
+              isPanelStatusShown || transferStatusFilterEnabled
+                ? normalizeCountStatuses(transferStatusType as string | string[])
+                : undefined;
             if (normalizedStatuses) {
               countParams.statusType = normalizedStatuses;
             }
@@ -882,6 +910,8 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
               countParams.maxCreatedMonths = parseInt(maxCreatedMonths);
           } else if (filterMode === "weeding") {
             countParams.filterType = filterType;
+            if (panelStatuses.length > 0)
+              countParams.statusType = panelStatuses;
             switch (filterType) {
               case "grubby":
                 if (threshold) countParams.threshold = parseInt(threshold);
@@ -926,7 +956,7 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
             serverlessUrl,
             countParams,
           );
-          setItemCount(countResponse.total);
+          if (isCurrent) setItemCount(countResponse.total);
         } else {
           // When bypassed, just get basic count without filters
           const basicParams = {
@@ -940,6 +970,7 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
             ...(geographyCodes.length > 0 && { geographyCodes }),
             ...(deiCodes.length > 0 && { deiCodes }),
             ...(itemTypeCodes.length > 0 && { itemTypeCodes }),
+            ...(panelStatuses.length > 0 && { statusType: panelStatuses }),
             ...(excludedLibraryValues.length > 0 && {
               excludedLibraries: [...new Set(excludedLibraryValues)],
             }),
@@ -952,17 +983,21 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
             serverlessUrl,
             basicParams,
           );
-          setItemCount(countResponse.total);
+          if (isCurrent) setItemCount(countResponse.total);
         }
       } catch (error) {
+        if (!isCurrent) return;
         setCountError(error instanceof Error ? error.message : String(error));
         setItemCount(null);
       } finally {
-        setCountLoading(false);
+        if (isCurrent) setCountLoading(false);
       }
     };
 
     fetchCount();
+    return () => {
+      isCurrent = false;
+    };
   }, [
     libraryCode,
     collectionCode,
@@ -996,6 +1031,10 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
     itemType,
     isBypassed,
     isFiltersBypassed,
+    panelStatuses,
+    isPanelStatusShown,
+    transferStatusType,
+    transferStatusFilterEnabled,
     isLibraryCollectionBypassed,
     serverlessUrl,
   ]);
@@ -1515,6 +1554,7 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
           onStatusTypeChange={onTransferStatusTypeChange ?? (() => {})}
           onStatusFilterEnabledChange={onTransferStatusFilterEnabledChange}
           isStatusFilterEnabled={transferStatusFilterEnabled}
+          hideStatusFilter={isPanelStatusShown}
           excludedLibraryCodes={excludedLibraryCodes}
           notAvailableAt={notAvailableAt}
           neverBorrowedAt={neverBorrowedAt}
@@ -1607,20 +1647,16 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
         }`;
       }
     } else if (filterMode === "transfer") {
-      // Build status text if status is selected
-      const statusText =
-        Array.isArray(statusType) && statusType.length > 0
-          ? statusType
-              .map(
-                (st) =>
-                  FIND_STATUS_TYPES.find((opt) => opt.value === st)?.label ||
-                  st,
-              )
-              .join(", ")
-          : !Array.isArray(statusType) && statusType
-            ? FIND_STATUS_TYPES.find((opt) => opt.value === statusType)
-                ?.label || statusType
-            : null;
+      // Transfers' own status filter; the panel lists its status itself
+      const ownStatuses =
+        transferStatusFilterEnabled && !isPanelStatusShown
+          ? [transferStatusType ?? []].flat()
+          : [];
+      const statusText = ownStatuses
+        .map(
+          (st) => FIND_STATUS_TYPES.find((opt) => opt.value === st)?.label || st,
+        )
+        .join(", ");
 
       // NEW: Include all range parameters in transfer summary
       const chargesText =

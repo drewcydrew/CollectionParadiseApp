@@ -270,6 +270,8 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
     );
 
     useEffect(() => {
+      // Ignore a slower, older request that finishes after a newer one
+      let isCurrent = true;
       const fetchData = async () => {
         if (!serverlessUrl) {
           return;
@@ -278,6 +280,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
         // Aggregated mode has no count endpoint — skip the count fetch
         if (showTopItems) {
           setCount(null);
+          setLoading(false);
           return;
         }
 
@@ -449,6 +452,8 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
               ...(excludedPreviousLibraryValues.length > 0 && {
                 excludedPreviousLibraries: excludedPreviousLibraryValues,
               }),
+              // Statuses chosen in the Library & Collection panel
+              ...(statusType && statusType.length > 0 && { statusType }),
               // Add doa parameter for dead on arrival filtering
               ...(filterType === "doa" && { doa: true }),
             };
@@ -468,7 +473,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
             console.log("WEEDING COUNT - Response received:", countResponse);
 
             // Only set the total count from server response for initial display
-            setCount(countResponse.total);
+            if (isCurrent) setCount(countResponse.total);
           } else if (mode === "find") {
             // Handle collection groups vs individual collections for find mode - updated for arrays
             let processedCollectionCode: string[] | undefined;
@@ -598,7 +603,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
               console.log("FIND COUNT - Response received:", countResponse);
 
               // Only set the total count from server response for initial display
-              setCount(countResponse.total);
+              if (isCurrent) setCount(countResponse.total);
             }
           } else {
             // Handle collection groups vs individual collections for transfer mode - updated for arrays
@@ -719,9 +724,10 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
 
             console.log("TRANSFER COUNT - Response received:", countResponse);
 
-            setCount(countResponse.total);
+            if (isCurrent) setCount(countResponse.total);
           }
         } catch (error) {
+          if (!isCurrent) return;
           console.error(
             `Error in SearchPanel fetchData for ${mode} mode:`,
             error,
@@ -730,12 +736,15 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
           setCount(null);
           // Remove client-side count resets
         } finally {
-          setLoading(false);
+          if (isCurrent) setLoading(false);
         }
       };
 
       // Always fetch count data, regardless of showResults state
       fetchData();
+      return () => {
+        isCurrent = false;
+      };
     }, [memoizedParams]);
 
     const getModeLabel = (mode: string) =>

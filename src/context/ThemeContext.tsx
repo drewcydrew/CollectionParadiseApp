@@ -144,6 +144,8 @@ interface ThemeContextType {
   setShowDeiFilter: (val: boolean) => Promise<void>;
   showItemTypeFilter: boolean;
   setShowItemTypeFilter: (val: boolean) => Promise<void>;
+  showStatusFilter: boolean;
+  setShowStatusFilter: (val: boolean) => Promise<void>;
   showExcludedLibrariesFilter: boolean;
   setShowExcludedLibrariesFilter: (val: boolean) => Promise<void>;
   showSyncModal: boolean;
@@ -210,6 +212,7 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const [showDeiFilter, setShowDeiFilterState] = useState<boolean>(false);
   const [showItemTypeFilter, setShowItemTypeFilterState] =
     useState<boolean>(false);
+  const [showStatusFilter, setShowStatusFilterState] = useState<boolean>(false);
   const [showExcludedLibrariesFilter, setShowExcludedLibrariesFilterState] =
     useState<boolean>(false);
   const [showSyncModal, setShowSyncModalState] = useState<boolean>(false);
@@ -354,6 +357,11 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
       );
       if (savedShowItemType !== null) {
         setShowItemTypeFilterState(savedShowItemType === "true");
+      }
+
+      const savedShowStatus = await AsyncStorage.getItem("userShowStatusFilter");
+      if (savedShowStatus !== null) {
+        setShowStatusFilterState(savedShowStatus === "true");
       }
 
       const savedShowExcludedLibraries = await AsyncStorage.getItem(
@@ -558,6 +566,15 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     }
   };
 
+  const setShowStatusFilter = async (val: boolean) => {
+    setShowStatusFilterState(val);
+    try {
+      await AsyncStorage.setItem("userShowStatusFilter", String(val));
+    } catch (error) {
+      console.error("Error saving status filter visibility preference:", error);
+    }
+  };
+
   const setShowItemTypeFilter = async (val: boolean) => {
     setShowItemTypeFilterState(val);
     try {
@@ -734,6 +751,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     setShowDeiFilter,
     showItemTypeFilter,
     setShowItemTypeFilter,
+    showStatusFilter,
+    setShowStatusFilter,
     showExcludedLibrariesFilter,
     setShowExcludedLibrariesFilter,
     showSyncModal,

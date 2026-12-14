@@ -31,6 +31,8 @@ export interface ResultsParams {
   geography?: string;
   dei?: string;
   itemType?: string;
+  /** Item statuses to include (any mode). */
+  status?: string | string[];
   // Weeding
   filterType?: "grubby" | "dead" | "tooold" | "doa";
   doa?: boolean;
@@ -43,7 +45,6 @@ export interface ResultsParams {
   createdMonths?: number;        // transfer → URL createdMonths (months since creation)
   maxCreatedMonths?: number;     // transfer → URL maxCreatedMonths
   // Find
-  status?: string | string[];
   inactiveWeeks?: number;        // find (maps to inactiveMonths in URL)
   maxInactiveWeeks?: number;     // find (maps to maxInactiveMonths in URL)
   /** When true, uses verbose=true on the aggregated endpoint — returns all individual copies
@@ -306,6 +307,15 @@ export const fetchResults = async (
   }
 
   // Mode-specific params
+  // Item statuses apply in every mode
+  if (params.status) {
+    const statusArray = Array.isArray(params.status) ? params.status : [params.status];
+    const valid = statusArray.filter(s => s !== '' && s != null);
+    if (valid.length > 0) {
+      url += `status=${valid.map(s => encodeURIComponent(s)).join(',')}&`;
+    }
+  }
+
   if (params.mode === 'weeding') {
     if (params.filterType === 'grubby') {
       if (params.minCharges !== undefined) url += `minCharges=${params.minCharges}&`;
@@ -326,13 +336,6 @@ export const fetchResults = async (
       url += `doa=true&`;
     }
   } else if (params.mode === 'find') {
-    if (params.status) {
-      const statusArray = Array.isArray(params.status) ? params.status : [params.status];
-      const valid = statusArray.filter(s => s !== '' && s != null);
-      if (valid.length > 0) {
-        url += `status=${valid.map(s => encodeURIComponent(s)).join(',')}&`;
-      }
-    }
     if (params.inactiveWeeks !== undefined) {
       url += `inactiveMonths=${Math.round(params.inactiveWeeks)}&`;
     }
@@ -340,13 +343,6 @@ export const fetchResults = async (
       url += `maxInactiveMonths=${params.maxInactiveWeeks}&`;
     }
   } else if (params.mode === 'transfer') {
-    if (params.status) {
-      const statusArray = Array.isArray(params.status) ? params.status : [params.status];
-      const valid = statusArray.filter(s => s !== '' && s != null);
-      if (valid.length > 0) {
-        url += `status=${valid.map(s => encodeURIComponent(s)).join(',')}&`;
-      }
-    }
     if (params.minCharges !== undefined) url += `minCharges=${params.minCharges}&`;
     if (params.maxCharges !== undefined) url += `maxCharges=${params.maxCharges}&`;
     if (params.inactiveMonths !== undefined) url += `inactiveMonths=${params.inactiveMonths}&`;
@@ -425,6 +421,15 @@ export const fetchResultsAggregated = async (
   }
 
   // Mode-specific params (mirrors fetchResults logic)
+  // Item statuses apply in every mode
+  if (params.status) {
+    const statusArray = Array.isArray(params.status) ? params.status : [params.status];
+    const valid = statusArray.filter(s => s !== '' && s != null);
+    if (valid.length > 0) {
+      url += `status=${valid.map(s => encodeURIComponent(s)).join(',')}&`;
+    }
+  }
+
   if (params.mode === 'weeding') {
     if (params.filterType === 'grubby') {
       if (params.minCharges !== undefined) url += `minCharges=${params.minCharges}&`;
@@ -444,13 +449,6 @@ export const fetchResultsAggregated = async (
       url += `doa=true&`;
     }
   } else if (params.mode === 'find') {
-    if (params.status) {
-      const statusArray = Array.isArray(params.status) ? params.status : [params.status];
-      const valid = statusArray.filter(s => s !== '' && s != null);
-      if (valid.length > 0) {
-        url += `status=${valid.map(s => encodeURIComponent(s)).join(',')}&`;
-      }
-    }
     if (params.inactiveWeeks !== undefined) {
       url += `inactiveMonths=${Math.round(params.inactiveWeeks)}&`;
     }
@@ -458,13 +456,6 @@ export const fetchResultsAggregated = async (
       url += `maxInactiveMonths=${params.maxInactiveWeeks}&`;
     }
   } else if (params.mode === 'transfer') {
-    if (params.status) {
-      const statusArray = Array.isArray(params.status) ? params.status : [params.status];
-      const valid = statusArray.filter(s => s !== '' && s != null);
-      if (valid.length > 0) {
-        url += `status=${valid.map(s => encodeURIComponent(s)).join(',')}&`;
-      }
-    }
     if (params.minCharges !== undefined) url += `minCharges=${params.minCharges}&`;
     if (params.maxCharges !== undefined) url += `maxCharges=${params.maxCharges}&`;
     if (params.inactiveMonths !== undefined) url += `inactiveMonths=${params.inactiveMonths}&`;
@@ -578,6 +569,15 @@ export const fetchResultsLite = async (
   }
 
   // Mode-specific params (mirrors fetchResults logic)
+  // Item statuses apply in every mode
+  if (params.status) {
+    const statusArray = Array.isArray(params.status) ? params.status : [params.status];
+    const valid = statusArray.filter(s => s !== '' && s != null);
+    if (valid.length > 0) {
+      url += `status=${valid.map(s => encodeURIComponent(s)).join(',')}&`;
+    }
+  }
+
   if (params.mode === 'weeding') {
     if (params.filterType === 'grubby') {
       if (params.minCharges !== undefined) url += `minCharges=${params.minCharges}&`;
@@ -597,13 +597,6 @@ export const fetchResultsLite = async (
       url += `doa=true&`;
     }
   } else if (params.mode === 'find') {
-    if (params.status) {
-      const statusArray = Array.isArray(params.status) ? params.status : [params.status];
-      const valid = statusArray.filter(s => s !== '' && s != null);
-      if (valid.length > 0) {
-        url += `status=${valid.map(s => encodeURIComponent(s)).join(',')}&`;
-      }
-    }
     if (params.inactiveWeeks !== undefined) {
       url += `inactiveMonths=${Math.round(params.inactiveWeeks)}&`;
     }
@@ -611,13 +604,6 @@ export const fetchResultsLite = async (
       url += `maxInactiveMonths=${params.maxInactiveWeeks}&`;
     }
   } else if (params.mode === 'transfer') {
-    if (params.status) {
-      const statusArray = Array.isArray(params.status) ? params.status : [params.status];
-      const valid = statusArray.filter(s => s !== '' && s != null);
-      if (valid.length > 0) {
-        url += `status=${valid.map(s => encodeURIComponent(s)).join(',')}&`;
-      }
-    }
     if (params.minCharges !== undefined) url += `minCharges=${params.minCharges}&`;
     if (params.maxCharges !== undefined) url += `maxCharges=${params.maxCharges}&`;
     if (params.inactiveMonths !== undefined) url += `inactiveMonths=${params.inactiveMonths}&`;

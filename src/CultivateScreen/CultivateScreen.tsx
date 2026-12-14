@@ -43,6 +43,7 @@ import CultivateSettings from "./CultivateSettings";
 
 import OnboardingTooltip from "../components/OnboardingTooltip";
 import { IconButton } from "../components/Button";
+import { normalizeStatuses } from "../constants/itemStatuses";
 import { useOnboarding } from "../hooks/useOnboarding";
 
 type WeedType = "grubby" | "dead" | "tooold" | "doa";
@@ -101,6 +102,7 @@ interface CultivateScreenProps {
 }
 
 const EMPTY_LOCATIONS: string[] = [];
+const NO_STATUSES: FindStatusType[] = [];
 
 const CultivateScreen: React.FC<CultivateScreenProps> = ({
   navigation,
@@ -112,7 +114,8 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
 
   const [settingsModalVisible, setSettingsModalVisible] =
     useState<boolean>(false);
-  const { colours, allowSimultaneousPanelExpansion } = useTheme();
+  const { colours, allowSimultaneousPanelExpansion, showStatusFilter } =
+    useTheme();
   const [expandedPanels, setExpandedPanels] = useState<
     Record<CultivatePanelKey, boolean>
   >(() => createPanelExpansionState(null));
@@ -326,6 +329,26 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
     patchAnalyzeDefaults({ notAvailableAt: codes });
   const setNeverBorrowedAt = (codes: string[]) =>
     patchAnalyzeDefaults({ neverBorrowedAt: codes });
+
+  // Optional Status filter in the Library & Collection panel. Status mode picks
+  // statuses itself, so the panel's filter is neither shown nor applied there.
+  const isPanelStatusActive = showStatusFilter && filterMode !== "find";
+  const panelStatusCodes = useMemo(
+    () =>
+      normalizeStatuses(analyzeDefaults?.statusCodes) as FindStatusType[],
+    [analyzeDefaults?.statusCodes],
+  );
+  const setPanelStatusCodes = (codes: string[]) =>
+    patchAnalyzeDefaults({ statusCodes: codes });
+
+  // Clear the choice when the filter is switched off in Settings
+  const wasStatusFilterShown = useRef(showStatusFilter);
+  useEffect(() => {
+    if (wasStatusFilterShown.current && !showStatusFilter) {
+      patchAnalyzeDefaults({ statusCodes: [] });
+    }
+    wasStatusFilterShown.current = showStatusFilter;
+  }, [showStatusFilter]);
 
   // NEW: Add bypass state
   const [isBypassed, setIsBypassed] = useState(false);
@@ -629,7 +652,11 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
   const handleResetSearch = () => {
     // Reset to default settings
     handleResetToDefaults();
-    patchAnalyzeDefaults({ notAvailableAt: [], neverBorrowedAt: [] });
+    patchAnalyzeDefaults({
+      notAvailableAt: [],
+      neverBorrowedAt: [],
+      statusCodes: [],
+    });
 
     // Clear error state
     setError(null);
@@ -849,6 +876,15 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
     [isLibraryCollectionBypassed, neverBorrowedAt],
   );
 
+  const effectivePanelStatuses =
+    isPanelStatusActive && !isLibraryCollectionBypassed
+      ? panelStatusCodes
+      : NO_STATUSES;
+  // Transfers has one status filter: the panel's when shown, otherwise its own.
+  const effectiveTransferStatuses = isPanelStatusActive
+    ? effectivePanelStatuses
+    : transferStatusType;
+
   // Save handler passed to SearchPanel — uses raw state values (not bypass-adjusted)
   const handleSaveFromSearchPanel = useCallback(
     async (name: string): Promise<void> => {
@@ -902,10 +938,15 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
           maxCreatedMonths,
           inactiveMonths,
           maxInactiveMonths,
-          ...(isTransferStatusFilterEnabled && {
-            transferStatusEnabled: true,
-            statusType: transferStatusType,
-          }),
+          ...(showStatusFilter
+            ? panelStatusCodes.length > 0 && {
+                transferStatusEnabled: true,
+                statusType: panelStatusCodes,
+              }
+            : isTransferStatusFilterEnabled && {
+                transferStatusEnabled: true,
+                statusType: transferStatusType,
+              }),
         };
       }
 
@@ -931,6 +972,9 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
       maxCreatedMonths,
       maxInactiveMonths,
       isTransferStatusFilterEnabled,
+      transferStatusType,
+      showStatusFilter,
+      panelStatusCodes,
       saveCultivation,
     ],
   );
@@ -955,7 +999,12 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
     maxYearsOld,
     createdYears,
     maxWeedingCreatedYears,
-    statusType,
+    statusType:
+      filterMode === "find"
+        ? statusType
+        : filterMode === "transfer"
+          ? effectiveTransferStatuses
+          : undefined, // like library and collection, not saved for weeding
     inactiveWeeks,
     maxInactiveWeeks,
     minCharges,
@@ -993,6 +1042,8 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
             onNotAvailableAtChange={setNotAvailableAt}
             neverBorrowedAt={neverBorrowedAt}
             onNeverBorrowedAtChange={setNeverBorrowedAt}
+            statusCodes={isPanelStatusActive ? panelStatusCodes : undefined}
+            onStatusChange={isPanelStatusActive ? setPanelStatusCodes : undefined}
             isLibraryCollectionBypassed={isLibraryCollectionBypassed}
             isEditMode={editMode}
             // NEW: Wire up the bypass change handler
@@ -1081,8 +1132,11 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
             maxInactiveMonths={maxInactiveMonths}
             onMaxInactiveMonthsChange={setMaxInactiveMonths}
             // Transfer-specific status type (independent from Find's statusType)
-            transferStatusType={transferStatusType}
+            transferStatusType={effectiveTransferStatuses}
             onTransferStatusTypeChange={setTransferStatusType}
+            // Status chosen in the Library & Collection panel
+            panelStatuses={effectivePanelStatuses}
+            isPanelStatusShown={isPanelStatusActive}
             // Common props - now pass full arrays for both library and collection codes
             libraryCode={libraryCode} // Keep as array
             collectionCode={collectionCode} // Keep as array
@@ -1202,11 +1256,15 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
             yearsOld={isFiltersBypassed ? "" : yearsOld}
             createdYears={isFiltersBypassed ? "" : createdYears}
             statusType={
-              isFiltersBypassed
-                ? "missing"
+              filterMode === "weeding"
+                ? effectivePanelStatuses
                 : filterMode === "transfer"
-                  ? transferStatusType
-                  : statusType
+                  ? isFiltersBypassed && !isPanelStatusActive
+                    ? NO_STATUSES
+                    : effectiveTransferStatuses
+                  : isFiltersBypassed
+                    ? "missing"
+                    : statusType
             }
             inactiveWeeks={isFiltersBypassed ? "" : inactiveWeeks}
             maxInactiveWeeks={isFiltersBypassed ? "" : maxInactiveWeeks}
@@ -1336,12 +1394,21 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
         setMaxInactiveWeeks(c.maxInactiveWeeks);
     } else if (c.mode === "transfer") {
       // Update status filter state first so stats re-fetch with the correct status
-      setIsTransferStatusFilterEnabled(c.transferStatusEnabled ?? false);
-      if (c.transferStatusEnabled && c.statusType !== undefined) {
-        setTransferStatusType(c.statusType);
+      if (showStatusFilter) {
+        // Status belongs to the Library & Collection panel: set it when the
+        // cultivation has one, otherwise keep the panel's current choice.
+        const savedStatuses = c.transferStatusEnabled
+          ? normalizeStatuses(c.statusType)
+          : [];
+        if (savedStatuses.length > 0) setPanelStatusCodes(savedStatuses);
       } else {
-        // Clear any previously-loaded status so stats don't carry it over
-        setTransferStatusType([]);
+        setIsTransferStatusFilterEnabled(c.transferStatusEnabled ?? false);
+        if (c.transferStatusEnabled && c.statusType !== undefined) {
+          setTransferStatusType(c.statusType);
+        } else {
+          // Clear any previously-loaded status so stats don't carry it over
+          setTransferStatusType([]);
+        }
       }
       // Then restore slider values
       if (c.minCharges !== undefined) setMinCharges(c.minCharges);

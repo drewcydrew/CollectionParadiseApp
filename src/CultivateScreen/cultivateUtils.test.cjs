@@ -9,7 +9,7 @@ require.extensions[".ts"] = (module, filename) => {
   }).outputText;
   module._compile(compiled, filename);
 };
-const { buildSearchResultsCsv } = require("./cultivateUtils");
+const { buildSearchResultsCsv, buildSummary } = require("./cultivateUtils");
 
 test("escapes commas, quotes and newlines in CSV fields", () => {
   const csv = buildSearchResultsCsv([
@@ -112,4 +112,18 @@ test("adds a Reason column when a reason is given", () => {
     csv,
     'Title,Author,Status,Last Activity,Barcode,Reason\r\nBook,A,Available,,1,"Weed: Grubby, 21 or more checkouts"\r\n',
   );
+});
+
+test("cultivation summaries name the chosen statuses in every mode", () => {
+  assert.equal(
+    buildSummary({ mode: "weeding", filterType: "grubby", threshold: "20", statusType: ["available"] }),
+    "Grubby — Available — ≥20 checkouts",
+  );
+  assert.equal(buildSummary({ mode: "weeding", filterType: "grubby", statusType: [] }), "Grubby");
+  assert.equal(
+    buildSummary({ mode: "transfer", minCharges: "5", statusType: ["on-loan", "holds"] }),
+    "On Loan, On Hold — ≥5 charges",
+  );
+  assert.equal(buildSummary({ mode: "find" }), "Missing");
+  assert.equal(buildSummary({ mode: "find", statusType: "lost" }), "Lost");
 });

@@ -81,6 +81,19 @@ test("weeding reasons give the crop type, filter and range", () => {
   );
 });
 
+test("weeding reasons include statuses chosen in the Library & Collection panel", () => {
+  const input = { cropType: "Weed", mode: "weeding", filterType: "grubby", statusType: ["available", "on-loan"] };
+  assert.equal(
+    cultivationReason({ ...input, threshold: "21" }),
+    "Weed: Grubby, Available, On Loan, 21 or more checkouts",
+  );
+  assert.equal(cultivationReason({ ...input, statusType: [] }), "Weed: Grubby");
+  assert.equal(
+    cultivationReason({ ...input, cropType: "Display", author: "Lisa Jewell" }),
+    'Display: author "Lisa Jewell"; Available, On Loan',
+  );
+});
+
 test("status and transfer reasons list statuses and ranges", () => {
   assert.equal(
     cultivationReason({ cropType: "Status", mode: "find", statusType: ["missing", "intransit"], inactiveWeeks: "4" }),

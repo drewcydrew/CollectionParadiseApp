@@ -1069,6 +1069,8 @@ const LibraryCollectionSelector = ({
       return;
     }
 
+    // Ignore a slower, older request that finishes after a newer one
+    let isCurrent = true;
     const fetchCount = async () => {
       try {
         setCountLoading(true);
@@ -1076,16 +1078,20 @@ const LibraryCollectionSelector = ({
 
         // Pass serverlessUrl from context to API function
         const countResponse = await fetchItemsCount(serverlessUrl, params);
-        setItemCount(countResponse);
+        if (isCurrent) setItemCount(countResponse);
       } catch (error) {
+        if (!isCurrent) return;
         console.error("Error fetching item count:", error);
         setItemCount(null);
       } finally {
-        setCountLoading(false);
+        if (isCurrent) setCountLoading(false);
       }
     };
 
     fetchCount();
+    return () => {
+      isCurrent = false;
+    };
   }, [
     libraryCode,
     collectionCode,

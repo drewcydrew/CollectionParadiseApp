@@ -819,6 +819,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         // Weeding
         ...(mode === "weeding" &&
           filterType && {
+            ...(statusType && statusType.length > 0 && { status: statusType }),
             filterType: filterType as "grubby" | "dead" | "tooold" | "doa",
             ...(filterType === "grubby" && {
               ...(threshold && { minCharges: parseInt(threshold) }),
@@ -906,6 +907,8 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
 
     // Optimize the main fetch effect
     useEffect(() => {
+      // Ignore a slower, older request that finishes after a newer one
+      let isCurrent = true;
       const fetchItems = async () => {
         if (!serverlessUrl) {
           return;
@@ -923,6 +926,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
               top: topItemsCount,
               verbose: !mergeCopies,
             });
+            if (!isCurrent) return;
             setItems(result);
           } else {
             // Preview path — use lightweight endpoint
@@ -930,18 +934,23 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
               serverlessUrl,
               requestParams,
             );
+            if (!isCurrent) return;
             setItems(result);
             setIsResultsLimited(isLimited);
           }
         } catch (error) {
+          if (!isCurrent) return;
           console.error(`Error fetching ${mode} items:`, error);
           setError(error instanceof Error ? error.message : String(error));
         } finally {
-          setLoading(false);
+          if (isCurrent) setLoading(false);
         }
       };
 
       fetchItems();
+      return () => {
+        isCurrent = false;
+      };
     }, [
       fetchParams, // Use memoized params
       requestParams,

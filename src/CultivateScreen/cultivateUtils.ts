@@ -255,8 +255,28 @@ export function formatRange(
   return `≤${maxVal}${unit}`;
 }
 
+const SUMMARY_STATUS_LABELS: Record<string, string> = {
+  missing: "Missing",
+  claimed: "Claimed",
+  intransit: "In Transit",
+  lost: "Lost",
+  available: "Available",
+  "on-loan": "On Loan",
+  holds: "On Hold",
+};
+
+const describeSummaryStatuses = (
+  statusType: SavedCultivation["statusType"],
+): string =>
+  [statusType ?? []]
+    .flat()
+    .filter(Boolean)
+    .map((status) => SUMMARY_STATUS_LABELS[status] ?? status)
+    .join(", ");
+
 export function buildSummary(c: SavedCultivation): string {
   const parts: string[] = [];
+  const statusText = describeSummaryStatuses(c.statusType);
 
   if (c.mode === "weeding") {
     const typeLabels: Record<string, string> = {
@@ -268,6 +288,7 @@ export function buildSummary(c: SavedCultivation): string {
     const typeLabel =
       typeLabels[c.filterType ?? "grubby"] ?? c.filterType ?? "Grubby";
     parts.push(typeLabel);
+    if (statusText) parts.push(statusText);
 
     if (c.filterType === "grubby") {
       const r = formatRange(c.threshold, c.maxThreshold, " checkouts");
@@ -295,21 +316,11 @@ export function buildSummary(c: SavedCultivation): string {
       if (r) parts.push(r);
     }
   } else if (c.mode === "find") {
-    const statuses = Array.isArray(c.statusType)
-      ? c.statusType
-      : c.statusType
-        ? [c.statusType]
-        : ["missing"];
-    const labelMap: Record<string, string> = {
-      missing: "Missing",
-      claimed: "Claimed",
-      intransit: "In Transit",
-      lost: "Lost",
-    };
-    parts.push(statuses.map((s) => labelMap[s] ?? s).join(", "));
+    parts.push(statusText || "Missing");
     const r = formatRange(c.inactiveWeeks, c.maxInactiveWeeks, " wks inactive");
     if (r) parts.push(r);
   } else if (c.mode === "transfer") {
+    if (statusText) parts.push(statusText);
     const chargesRange = formatRange(c.minCharges, c.maxCharges, " charges");
     if (chargesRange) parts.push(chargesRange);
     const ageRange = formatRange(c.createdMonths, c.maxCreatedMonths, " mo");

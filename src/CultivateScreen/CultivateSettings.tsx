@@ -17,6 +17,8 @@ interface CultivateSettingsProps {
   subtitle?: string;
   /** Hide the Excluded Libraries Filter toggle (for screens that always show those filters). */
   hideExcludedLibrariesToggle?: boolean;
+  /** Hide the Status Filter toggle (for screens that always show that filter). */
+  hideStatusToggle?: boolean;
 }
 
 const CultivateSettings: React.FC<CultivateSettingsProps> = ({
@@ -26,6 +28,7 @@ const CultivateSettings: React.FC<CultivateSettingsProps> = ({
   title = "Cultivate Settings",
   subtitle = "Manage Cultivate filters, panel expansion, and slider indicators.",
   hideExcludedLibrariesToggle = false,
+  hideStatusToggle = false,
 }) => {
   // Internal state for modal visibility when not controlled externally
   const [internalModalVisible, setInternalModalVisible] =
@@ -49,6 +52,8 @@ const CultivateSettings: React.FC<CultivateSettingsProps> = ({
     setShowDeiFilter,
     showItemTypeFilter,
     setShowItemTypeFilter,
+    showStatusFilter,
+    setShowStatusFilter,
     showExcludedLibrariesFilter,
     setShowExcludedLibrariesFilter,
     showPercentageIndicators,
@@ -166,6 +171,31 @@ const CultivateSettings: React.FC<CultivateSettingsProps> = ({
               </View>
 
               <View style={themedStyles.rowDivider} />
+
+              {!hideStatusToggle && (
+                <>
+                  <View style={themedStyles.toggleRow}>
+                    <View style={themedStyles.toggleText}>
+                      <Text style={themedStyles.optionLabel}>Status Filter</Text>
+                      <Text style={themedStyles.optionDescription}>
+                        Show item status filter (Weeding and Transfers)
+                      </Text>
+                    </View>
+                    <Switch
+                      value={showStatusFilter}
+                      onValueChange={(val) => setShowStatusFilter(val)}
+                      trackColor={{
+                        false: colours.border,
+                        true: colours.primary,
+                      }}
+                      thumbColor={colours.panelBackground}
+                      accessibilityLabel="Status Filter"
+                    />
+                  </View>
+
+                  <View style={themedStyles.rowDivider} />
+                </>
+              )}
 
               {!hideExcludedLibrariesToggle && (
                 <>

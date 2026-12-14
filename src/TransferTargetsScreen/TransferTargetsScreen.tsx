@@ -507,6 +507,7 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
         title="Transfer Planner Settings"
         subtitle="Choose which library and collection filters to show, panel expansion, and slider indicators. Not Available at and Never borrowed at are always shown here."
         hideExcludedLibrariesToggle
+        hideStatusToggle
       />
     </View>
   );

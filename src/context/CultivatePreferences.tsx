@@ -50,6 +50,8 @@ interface AnalyzeDefaults {
   notAvailableAt?: string[];
   /** Transaction locations: leave out titles ever borrowed at these locations. */
   neverBorrowedAt?: string[];
+  /** Item statuses for Cultivate's optional Status filter; empty means all. */
+  statusCodes?: string[];
 }
 
 // NEW: Add analysis panel preferences interface

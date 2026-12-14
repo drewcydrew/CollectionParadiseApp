@@ -27,7 +27,6 @@ const TRANSFER_STATUS_TYPES = [
   { label: "On Loan", value: "on-loan" },
   { label: "Assumed Lost", value: "lost" },
   { label: "Available", value: "available" },
-  { label: "Available Soon", value: "avail-soon" },
 ];
 
 const normalizeLocationCodes = (
