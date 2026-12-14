@@ -78,7 +78,7 @@ export const describeCriteria = (criteria: TransferCriteria) =>
   CRITERION_ORDER.map((key) => describeCriterion(criteria, key)).join(" · ");
 
 const HELP_TEXT = [
-  "A transfer plan is a crop of items to move. Build it in order: 1. From: choose the libraries, collections and item statuses to pick from. 2. To: if you know where the items are going, choose that library; otherwise skip this. 3. Which items: set the criteria, or use Snap to. 4. Choose and save: pick cards, then save the plan as a crop or spreadsheet.",
+  "A transfer plan is a crop of items to move. Build it from top to bottom. Under From, choose the libraries, collections and item statuses to pick from. Under To, choose the library the items are going to, if you know it; otherwise skip this. Under Which items, set the criteria or use Snap to. Under Choose and save, pick cards, then save the plan as a crop or spreadsheet.",
   "An item qualifies when it meets all three criteria: Age (how long ago it was created), Use (how many times it has been borrowed) and Activity (how long since it was last borrowed or used). Each library card shows how many items meet each criterion on its own; the smallest is the one limiting the plan most.",
   "Under To, choose the destination under Not available at, so the plan leaves out titles it already holds. Never borrowed at also leaves out titles its borrowers have already had.",
   "Tap cards to narrow the plan to particular libraries and collections. Save on the bar saves everything in the plan; Save on a card saves just that card. A saved crop remembers the plan, so refreshing it later re-runs it with the same settings.",
@@ -282,7 +282,7 @@ const TransferSummaryPanel: React.FC<Props> = ({
     <View style={themed.container}>
       <Panel
         collapsible
-        title="4. Choose and save"
+        title="Choose and save"
         summary={hasData ? `${scopeCounts.matchingItems.toLocaleString("en-US")} candidates · ${criteriaSummary}` : criteriaSummary}
         expanded={expanded}
         onExpandedChange={setExpanded}

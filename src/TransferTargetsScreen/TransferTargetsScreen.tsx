@@ -302,7 +302,7 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
   const [scrollEnabled, setScrollEnabled] = useState(true);
 
   const handleOpenHelp = useCallback(() => {
-    const url = "https://collectionparadisewiki.onrender.com/docs/analysis/transfer-targets-screen";
+    const url = "https://collectionparadisewiki.onrender.com/docs/cultivation/transfer-targets-screen";
     if (Platform.OS === "web") {
       window.open(url, "_blank", "noopener,noreferrer");
       return;
@@ -367,7 +367,7 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
           statusCodes={statusCodes}
           onStatusChange={setStatusCodes}
           isLibraryCollectionBypassed={isLibraryCollectionBypassed}
-          panelTitle="1. From"
+          panelTitle="From"
         />
       ),
     },
@@ -392,7 +392,7 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
       render: () => (
         <Panel
           collapsible
-          title="3. Which items"
+          title="Which items"
           summary={
             // Expanded, the panel already says "Found N items".
             !expandedPanels.criteria && currentTotals

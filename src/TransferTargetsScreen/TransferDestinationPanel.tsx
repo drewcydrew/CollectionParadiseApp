@@ -59,7 +59,7 @@ const useLocationOptions = (
 
 const fetchLibrariesWithCounts = (url: string) => fetchLibraryCodes(url, true);
 
-/** "2. To": the library a plan is going to, described by what it already holds or has borrowed. */
+/** "To": the library a plan is going to, described by what it already holds or has borrowed. */
 const TransferDestinationPanel: React.FC<Props> = ({
   notAvailableAt, onNotAvailableAtChange, neverBorrowedAt, onNeverBorrowedAtChange,
   bypassed, onBypassChange, itemsLeft, expanded, onExpandedChange,
@@ -119,7 +119,7 @@ const TransferDestinationPanel: React.FC<Props> = ({
   return (
     <Panel
       collapsible
-      title="2. To"
+      title="To"
       summary={summary}
       expanded={expanded}
       onExpandedChange={onExpandedChange}
