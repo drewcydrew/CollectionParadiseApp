@@ -579,10 +579,14 @@ const buildDetailedQueryParams = async (
   return queryParams;
 };
 
-const fetchChartEndpoint = async (url: string, label: string): Promise<ChartDataResponse> => {
+const fetchChartEndpoint = async (
+  url: string,
+  label: string,
+  signal?: AbortSignal,
+): Promise<ChartDataResponse> => {
   console.log(`[ChartData ${label}] Fetching from: ${url}`);
 
-  const response = await fetch(url);
+  const response = await fetch(url, { signal });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}: ${response.statusText}`);
   }
@@ -597,11 +601,13 @@ const fetchChartEndpoint = async (url: string, label: string): Promise<ChartData
 export const fetchDetailedChartData = async (
   serverlessUrl: string,
   params: ChartDataParams & { charts?: string },
+  signal?: AbortSignal,
 ): Promise<ChartDataResponse> => {
   const queryParams = await buildDetailedQueryParams(serverlessUrl, params);
   return fetchChartEndpoint(
     `${serverlessUrl}/chartdata-detailed?${queryParams.toString()}`,
     "Detailed",
+    signal,
   );
 };
 
@@ -613,12 +619,14 @@ export const fetchDetailedChartData = async (
 export const fetchTopTitlesChartData = async (
   serverlessUrl: string,
   params: ChartDataParams & { months: number | "all" },
+  signal?: AbortSignal,
 ): Promise<ChartDataResponse> => {
   const queryParams = await buildDetailedQueryParams(serverlessUrl, params);
   queryParams.set("months", String(params.months));
   return fetchChartEndpoint(
     `${serverlessUrl}/chartdata-top-titles?${queryParams.toString()}`,
     "TopTitles",
+    signal,
   );
 };
 
@@ -630,11 +638,13 @@ export const fetchTopTitlesChartData = async (
 export const fetchTopAuthorsChartData = async (
   serverlessUrl: string,
   params: ChartDataParams & { months: number | "all" },
+  signal?: AbortSignal,
 ): Promise<ChartDataResponse> => {
   const queryParams = await buildDetailedQueryParams(serverlessUrl, params);
   queryParams.set("months", String(params.months));
   return fetchChartEndpoint(
     `${serverlessUrl}/chartdata-top-authors?${queryParams.toString()}`,
     "TopAuthors",
+    signal,
   );
 };

@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { View, StyleSheet } from "react-native";
 import ChartDisplayWrapper from "../components/Charts/ChartWrapper";
 import { useTheme } from "../context/ThemeContext";
 import { lightColours } from "../styles/colours";
-import { LibraryChartDataResponse } from "../api/analysis";
+import type { ChartDataParams } from "../api/chartData";
+import { TIMEFRAME_CHART_KEYS, useAnalyzeCharts } from "./useAnalyzeCharts";
 import { ChartSection } from "../types/types";
 import { ChartData } from "../types/types";
 import { createCollectionGroupLookup } from "../utils/collectionGroupings";
@@ -50,12 +51,9 @@ const CHART_TYPE_KEY_TO_DATA_VISIBILITY: Record<string, string> = {
   transaction_location_history: "transactionHistory",
 };
 
-// Chart types fetched for a timeframe; their data is reloaded when the timeframe changes
 // Table is the most intuitive starting view for most data types (especially
 // Top Authors / Top Titles); users can switch to other chart types as needed.
 const DEFAULT_CHART_TYPE: ChartType = "table";
-
-const TIMEFRAME_CHART_KEYS =["top_titles", "top_authors"];
 
 // Reverse map: section title → API key, for on-demand chart loading
 const CHART_TITLE_TO_KEY: Record<string, string> = {
@@ -370,16 +368,9 @@ const buildCollectionGroups = (
 
 // Updated props interface with proper type
 interface AnalyzeChartContainerProps {
-  chartData: LibraryChartDataResponse | null;
-  loading?: boolean;
-  error?: string | null;
-  initiallyExpanded?: boolean;
-  title?: string;
-  onChartTypeRequest?: (
-    apiChartKey: string,
-    options?: { months: TopTitlesMonths },
-  ) => void;
-  loadingChartType?: string | null;
+  serverlessUrl: string;
+  /** The filters to load charts for, with any bypassed filters left out. */
+  filters: ChartDataParams;
 }
 
 /**
@@ -387,13 +378,8 @@ interface AnalyzeChartContainerProps {
  * for AnalyzeScreen, delegating chart rendering to ChartDisplayWrapper
  */
 const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
-  chartData,
-  loading = false,
-  error = null,
-  initiallyExpanded = false,
-  title = "Chart Data",
-  onChartTypeRequest,
-  loadingChartType = null,
+  serverlessUrl,
+  filters,
 }) => {
   // Chart control state
   const [activeSectionIndex, setActiveSectionIndex] = useState(0);
@@ -473,7 +459,6 @@ const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
   } = useTheme();
   const themedStyles = styles(colours);
   const collectionGroups = useCollectionGroups();
-  const isInitialLoadPending = !chartData && !error;
 
   const visibleChartTypeKeys = CHART_TYPE_KEYS.filter(({ key }) => {
     if (key === "transaction_location_history") {
@@ -487,68 +472,29 @@ const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
     ];
   });
 
+  // Only the chart being viewed is loaded; the others load when they are selected
+  const activeTitle = visibleChartTypeKeys[activeSectionIndex]?.title;
+  const { charts, loading, error, retry } = useAnalyzeCharts(
+    serverlessUrl,
+    filters,
+    activeTitle ? CHART_TITLE_TO_KEY[activeTitle] : undefined,
+    topTitlesMonths,
+  );
+
   const loadedDataTypes = CHART_TYPE_KEYS.filter(({ key, title }) => {
     if (!title) return false;
 
     if (key === "collection_groups") {
-      const collectionData = chartData?.charts?.collection as any;
-      return !!collectionData && !!collectionData.itemsByCategory?.length;
+      return !!charts.collection?.itemsByCategory?.length;
     }
 
-    return !!chartData?.charts?.[key];
+    return !!charts[key];
   }).map(({ title }) => title);
 
   useEffect(() => {
     if (activeSectionIndex < visibleChartTypeKeys.length) return;
-    setActiveSectionIndex(visibleChartTypeKeys.length > 0 ? 0 : 0);
+    setActiveSectionIndex(0);
   }, [activeSectionIndex, visibleChartTypeKeys.length]);
-
-  // When chartData resets after a filter change (only contains "collection"),
-  // re-request the active section's chart type if its data is now missing.
-  const activeSectionIndexRef = useRef(activeSectionIndex);
-  activeSectionIndexRef.current = activeSectionIndex;
-
-  // Timeframe-specific data (Top Titles, Top Authors) is loaded for a specific timeframe. The response
-  // echoes the timeframe it was built for, so a mismatch means that chart needs refetching.
-  const staleTimeframeKey = TIMEFRAME_CHART_KEYS.find((key) => {
-    const chart = chartData?.charts?.[key] as
-      | { months?: number | "all" }
-      | undefined;
-    return !!chart && String(chart.months) !== String(topTitlesMonths);
-  });
-
-  useEffect(() => {
-    if (!chartData || !onChartTypeRequest || loadingChartType) return;
-    const visibleKeys = visibleChartTypeKeys;
-    const entry = visibleKeys[activeSectionIndexRef.current];
-    if (!entry) return;
-    const apiKey = CHART_TITLE_TO_KEY[entry.title];
-    if (apiKey && !chartData.charts?.[apiKey]) {
-      onChartTypeRequest(apiKey, { months: topTitlesMonths });
-    }
-  }, [chartData, visibleChartTypeKeys, onChartTypeRequest, loadingChartType]);
-
-  useEffect(() => {
-    if (!staleTimeframeKey || !onChartTypeRequest || loadingChartType) return;
-    onChartTypeRequest(staleTimeframeKey, { months: topTitlesMonths });
-  }, [staleTimeframeKey, topTitlesMonths, onChartTypeRequest, loadingChartType]);
-
-  // Trigger a lazy load for chart types not yet fetched when the user selects them
-  const handleSectionChange = (index: number) => {
-    setActiveSectionIndex(index);
-    const visibleKeys = visibleChartTypeKeys;
-    const entry = visibleKeys[index];
-    if (!entry) return;
-    const apiKey = CHART_TITLE_TO_KEY[entry.title];
-    if (
-      apiKey &&
-      !chartData?.charts?.[apiKey] &&
-      !loadingChartType &&
-      onChartTypeRequest
-    ) {
-      onChartTypeRequest(apiKey, { months: topTitlesMonths });
-    }
-  };
 
   // Build chart sections from the static type list so the dropdown always shows all options.
   // Unloaded chart types appear as empty placeholder sections until their data arrives.
@@ -558,7 +504,7 @@ const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
     return visibleKeys.map(({ key, title }) => {
       if (key === "collection_groups") {
         const collectionItems = normalizeChartItems(
-          (chartData?.charts?.collection as any)?.itemsByCategory ?? [],
+          charts.collection?.itemsByCategory ?? [],
         );
         return {
           title,
@@ -568,13 +514,13 @@ const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
           ),
         };
       }
-      const chartTypeData = chartData?.charts?.[key] as any;
+      const chartTypeData = charts[key];
       return {
         title,
         itemsByCategory: chartTypeData?.itemsByCategory
           ? normalizeChartItems(
               chartTypeData.itemsByCategory,
-              TIMEFRAME_CHART_KEYS.includes(key as any)
+              TIMEFRAME_CHART_KEYS.includes(key)
                 ? chartTypeData.months
                 : undefined,
             )
@@ -587,8 +533,9 @@ const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
     <View style={themedStyles.container}>
       <ChartDisplayWrapper
         chartSections={getAllChartSections()}
-        loading={loading || loadingChartType !== null || isInitialLoadPending}
+        loading={loading}
         error={error}
+        onRetry={retry}
         initiallyExpanded={true}
         title={null}
         loadedDataTypes={loadedDataTypes}
@@ -606,7 +553,7 @@ const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
         showOnLoanItems={showOnLoanItems}
         showNotAvailableItems={showNotAvailableItems}
         showMissingItems={showMissingItems}
-        onSectionChange={handleSectionChange}
+        onSectionChange={setActiveSectionIndex}
         topTitlesMonths={topTitlesMonths}
         onTopTitlesMonthsChange={setTopTitlesMonths}
         onChartTypeChange={setChartType}

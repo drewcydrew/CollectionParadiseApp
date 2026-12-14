@@ -40,6 +40,7 @@ import {
 } from "./ChartControlsShared";
 import HarvestChartControls from "./ChartControlsNew";
 import Panel from "../Panel";
+import Button from "../Button";
 
 // Load html2canvas on web only
 let html2canvas: any = null;
@@ -55,6 +56,8 @@ interface ChartWrapperProps {
   chartSections: ChartSection[] | null;
   loading?: boolean;
   error?: string | null;
+  /** Adds a Retry button to the error message. */
+  onRetry?: () => void;
   initiallyExpanded?: boolean;
   title?: string | null;
   showExcludedItems?: boolean;
@@ -171,6 +174,7 @@ const ChartWrapper: React.FC<ChartWrapperProps> = ({
   chartSections,
   loading = false,
   error = null,
+  onRetry,
   title = "Data Analysis",
   showExcludedItems = true,
   loadedDataTypes = [],
@@ -770,6 +774,16 @@ const ChartWrapper: React.FC<ChartWrapperProps> = ({
                 contentStyle={themedStyles.errorContainer}
               >
                 <Text style={themedStyles.errorText}>Error: {error}</Text>
+                {onRetry && (
+                  <Button
+                    label="Retry"
+                    icon="refresh"
+                    variant="primary"
+                    size="sm"
+                    onPress={onRetry}
+                    accessibilityLabel="Retry loading chart"
+                  />
+                )}
               </Panel>
             ) : sections.length > 0 ? (
               <View ref={chartViewRef} collapsable={false}>
@@ -988,6 +1002,7 @@ const styles = (colours: typeof lightColours) =>
       justifyContent: "center",
       alignItems: "center",
       padding: 16,
+      gap: 12,
     },
     errorText: {
       color: colours.text,
