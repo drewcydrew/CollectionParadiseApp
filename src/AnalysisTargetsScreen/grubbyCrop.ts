@@ -3,7 +3,11 @@ import { normaliseHealthReasons } from "../types/healthReason";
 import type { ResultsByTargetParams, ResultsByTargetResponse, ResultsParams } from "../api/results";
 import type { HealthyItemsMetricKey, TargetsChartsResponse } from "../api/targetsCharts";
 import type { SummaryChartType } from "./targetsSharedData";
-import { getCollectionsInGroup } from "../utils/collectionGroupings";
+import {
+  decodeCollectionGroup,
+  getCollectionsInGroup,
+  type CollectionGroups,
+} from "../utils/collectionGroupings";
 import { getLibrariesInGroup } from "../utils/libraryGroupings";
 import {
   MAX_CROP_ITEMS,
@@ -151,6 +155,7 @@ const normalizeSelectorCodes = (
   value: string | string[] | undefined,
   allCode: string,
   dimension: "library" | "collection",
+  collectionGroups: CollectionGroups = {},
 ): SelectorScopeCodes => {
   const values = Array.isArray(value) ? value : value === undefined ? [] : [value];
   const selected = values.map((code) => code.trim()).filter((code) => code && code !== allCode);
@@ -163,10 +168,10 @@ const normalizeSelectorCodes = (
       continue;
     }
 
-    const groupName = code.slice("GROUP_".length).replace(/_/g, " ");
+    const groupName = decodeCollectionGroup(code);
     const members = dimension === "library"
       ? getLibrariesInGroup(groupName)
-      : getCollectionsInGroup(groupName);
+      : getCollectionsInGroup(collectionGroups, groupName);
     if (!members.length) {
       return {
         error: `The selected ${dimension} group could not be resolved. Refresh the Library/Collection filters and try again.`,
@@ -224,6 +229,7 @@ export const resolveTargetCropScope = ({
   selectedCollections,
   fallbackLibrary,
   fallbackCollection,
+  collectionGroups,
 }: {
   libraryCode: string | string[] | undefined;
   collectionCode: string | string[] | undefined;
@@ -232,13 +238,14 @@ export const resolveTargetCropScope = ({
   selectedCollections: string[];
   fallbackLibrary?: string;
   fallbackCollection?: string;
+  collectionGroups?: CollectionGroups;
 }): { libraries?: string[]; collections?: string[]; error?: string } => {
   const selectorLibraries = isLibraryCollectionBypassed
     ? {}
     : normalizeSelectorCodes(libraryCode, "ALL_LIBRARIES", "library");
   const selectorCollections = isLibraryCollectionBypassed
     ? {}
-    : normalizeSelectorCodes(collectionCode, "ALL", "collection");
+    : normalizeSelectorCodes(collectionCode, "ALL", "collection", collectionGroups);
   if (selectorLibraries.error || selectorCollections.error) {
     return { error: selectorLibraries.error ?? selectorCollections.error };
   }

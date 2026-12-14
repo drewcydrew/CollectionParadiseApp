@@ -1,3 +1,4 @@
+import type { CollectionGroups } from "../../utils/collectionGroupings";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Animated } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -104,7 +105,7 @@ export interface HarvestState {
   saveButtonOpacity: Animated.Value;
   
   // Cache
-  chartDataCache: React.MutableRefObject<{ books: Book[] | null; chartSections: any }>;
+  chartDataCache: React.MutableRefObject<{ books: Book[] | null; collectionGroups?: CollectionGroups; chartSections: any }>;
   currentCropId: React.MutableRefObject<string | null>;
 
   isHeaderExpanded: boolean;
@@ -223,7 +224,7 @@ export const useHarvestState = (
   const saveButtonOpacity = useRef(new Animated.Value(0)).current;
   
   // Cache
-  const chartDataCache = useRef<{ books: Book[] | null; chartSections: any }>({ books: null, chartSections: null });
+  const chartDataCache = useRef<{ books: Book[] | null; collectionGroups?: CollectionGroups; chartSections: any }>({ books: null, chartSections: null });
   const currentCropId = useRef<string | null>(null);
 
   const [isHeaderExpanded, setIsHeaderExpanded] = useState(false);

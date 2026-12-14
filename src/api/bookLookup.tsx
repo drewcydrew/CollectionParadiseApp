@@ -7,7 +7,7 @@ import {
   handleApiError,
 } from "./utils";
 import { Book } from "../types/types";
-import { getCollectionsInGroup } from "../utils/collectionGroupings";
+import { expandCollectionCodes } from "../utils/collectionGroupings";
 
 /**
  * Interface for the detailed book response
@@ -278,33 +278,9 @@ export const searchBooks = async (
       queryParams.append("libraryCode", libraryCode.trim());
     }
 
-    // Handle collectionCode with group unpacking
-    if (
-      collectionCode &&
-      collectionCode.trim() !== "" &&
-      collectionCode !== "ALL" &&
-      collectionCode !== "ALL_COLLECTIONS"
-    ) {
-      // Check if it's a collection group
-      if (collectionCode.startsWith("GROUP_")) {
-        const groupName = collectionCode
-          .replace("GROUP_", "")
-          .replace(/_/g, " ");
-        console.log(
-          "Processing GROUP collection in search:",
-          collectionCode,
-          "Group name:",
-          groupName
-        );
-        const collectionsInGroup = getCollectionsInGroup(groupName);
-        console.log("Collections in group for search:", collectionsInGroup);
-
-        if (collectionsInGroup.length > 0) {
-          queryParams.append("collectionCode", collectionsInGroup.join(","));
-        }
-      } else {
-        queryParams.append("collectionCode", collectionCode.trim());
-      }
+    const collectionCodes = await expandCollectionCodes(SERVERLESS_URL, collectionCode);
+    if (collectionCodes) {
+      queryParams.append("collectionCode", collectionCodes);
     }
 
     // Add sorting parameters

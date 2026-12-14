@@ -8,7 +8,7 @@ import {
   import { API_BASE_URL, SERVERLESS_URL, mapItemFields, handleApiError } from './utils';
   import { ChartData, ChartSection } from '../types/types'; // Adjust the import path as necessary
   import { Book } from '../types/types';
-import { getCollectionsInGroup } from "../utils/collectionGroupings";
+import { expandCollectionCodes } from "../utils/collectionGroupings";
 import { LibraryChartDataResponse } from './analysis';
 
 
@@ -302,44 +302,9 @@ export const fetchWeedingCount = async (params: WeedingDevParams & {
     url += `libraryCode=${encodeURIComponent(params.libraryCode)}&`;
   }
 
-  // Handle collectionCode with group unpacking
-  if (params.collectionCode) {
-    let processedCollectionCode: string | string[] | undefined;
-
-    if (Array.isArray(params.collectionCode)) {
-      // Handle array of collection codes
-      const expandedCollections: string[] = [];
-      
-      for (const code of params.collectionCode) {
-        if (code.startsWith("GROUP_")) {
-          const groupName = code.replace("GROUP_", "").replace(/_/g, " ");
-          //console.log('Processing GROUP collection in count:', code, 'Group name:', groupName);
-          const collectionsInGroup = getCollectionsInGroup(groupName);
-          //console.log('Collections in group for count:', collectionsInGroup);
-          expandedCollections.push(...collectionsInGroup);
-        } else {
-          expandedCollections.push(code);
-        }
-      }
-      
-      if (expandedCollections.length > 0) {
-        url += `collectionCode=${encodeURIComponent(expandedCollections.join(','))}&`;
-      }
-    } else {
-      // Handle single collection code
-      if (params.collectionCode.startsWith("GROUP_")) {
-        const groupName = params.collectionCode.replace("GROUP_", "").replace(/_/g, " ");
-        //console.log('Processing GROUP collection in count:', params.collectionCode, 'Group name:', groupName);
-        const collectionsInGroup = getCollectionsInGroup(groupName);
-        //console.log('Collections in group for count:', collectionsInGroup);
-        
-        if (collectionsInGroup.length > 0) {
-          url += `collectionCode=${encodeURIComponent(collectionsInGroup.join(','))}&`;
-        }
-      } else {
-        url += `collectionCode=${encodeURIComponent(params.collectionCode)}&`;
-      }
-    }
+  const collectionCodes = await expandCollectionCodes(SERVERLESS_URL, params.collectionCode);
+  if (collectionCodes) {
+    url += `collectionCode=${encodeURIComponent(collectionCodes)}&`;
   }
 
   // Add author parameter for search operations

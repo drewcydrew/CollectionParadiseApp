@@ -5,7 +5,7 @@ import {
 import { API_BASE_URL, SERVERLESS_URL, mapItemFields, handleApiError } from './utils';
 import { Book } from '../types/types';
 import { WeedingRangeResponse } from '../types/types';
-import { getCollectionsInGroup } from '../utils/collectionGroupings';
+import { expandCollectionCodes } from '../utils/collectionGroupings';
 import { LibraryChartDataResponse } from './analysis';
 
 interface ChartSection {
@@ -333,21 +333,9 @@ export const fetchTransferStatistics = async (
     url += `libraryCode=${encodeURIComponent(libraryCode)}&`;
   }
   
-  // Handle collection code with group unpacking (same as weeding functions)
-  if (collectionCode && collectionCode !== "ALL") {
-    if (collectionCode.startsWith("GROUP_")) {
-      // Extract group name and get individual collections
-      const groupName = collectionCode.replace("GROUP_", "").replace(/_/g, " ");
-      console.log('Processing GROUP collection in transfer statistics:', collectionCode, 'Group name:', groupName);
-      const collectionsInGroup = getCollectionsInGroup(groupName);
-      console.log('Collections in group for transfer statistics:', collectionsInGroup);
-      
-      if (collectionsInGroup.length > 0) {
-        url += `collectionCode=${encodeURIComponent(collectionsInGroup.join(','))}&`;
-      }
-    } else {
-      url += `collectionCode=${encodeURIComponent(collectionCode)}&`;
-    }
+  const collectionCodes = await expandCollectionCodes(serverlessUrl, collectionCode);
+  if (collectionCodes) {
+    url += `collectionCode=${encodeURIComponent(collectionCodes)}&`;
   }
   
   // Add author parameter for search operations
@@ -771,32 +759,9 @@ export const fetchTransferCount = async (serverlessUrl: string, params: Enhanced
     }
   }
 
-  // Handle collection code with group unpacking (same as fetchTransferStatistics)
-  if (params.collectionCode && params.collectionCode !== "ALL") {
-    // UPDATED: Handle comma-separated collection codes
-    const collectionCodes = typeof params.collectionCode === 'string'
-      ? params.collectionCode.split(',').map(code => code.trim()).filter(code => code !== '')
-      : Array.isArray(params.collectionCode) 
-        ? params.collectionCode 
-        : [params.collectionCode];
-
-    if (collectionCodes.length > 0) {
-      const expandedCollections: string[] = [];
-      
-      for (const code of collectionCodes) {
-        if (code.startsWith("GROUP_")) {
-          const groupName = code.replace("GROUP_", "").replace(/_/g, " ");
-          const collectionsInGroup = getCollectionsInGroup(groupName);
-          expandedCollections.push(...collectionsInGroup);
-        } else {
-          expandedCollections.push(code);
-        }
-      }
-      
-      if (expandedCollections.length > 0) {
-        url += `collectionCode=${encodeURIComponent(expandedCollections.join(','))}&`;
-      }
-    }
+  const collectionCodes = await expandCollectionCodes(serverlessUrl, params.collectionCode);
+  if (collectionCodes) {
+    url += `collectionCode=${encodeURIComponent(collectionCodes)}&`;
   }
 
   // Add author parameter for search operations

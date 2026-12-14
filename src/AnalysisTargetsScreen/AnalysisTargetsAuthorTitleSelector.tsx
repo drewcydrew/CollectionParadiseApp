@@ -15,7 +15,6 @@ import { lightColours, darkColours } from "../styles/colours";
 import Button, { IconButton } from "../components/Button";
 import Badge from "../components/Badge";
 import { fetchItemsCount } from "../api/libraryCollectionStats";
-import { getCollectionsInGroup } from "../utils/collectionGroupings";
 import { useSettings } from "../context/EndpointSettings";
 
 // Add interface for the count structure
@@ -168,16 +167,7 @@ const AnalysisTargetsAuthorTitleSelector: React.FC<
           params.libraryCode = libraryCode;
         }
 
-        // Handle collection groups vs individual collections
-        if (collectionCode && collectionCode.startsWith("GROUP_")) {
-          const groupName = collectionCode
-            .replace("GROUP_", "")
-            .replace(/_/g, " ");
-          const collectionsInGroup = getCollectionsInGroup(groupName);
-          if (collectionsInGroup.length > 0) {
-            params.collectionCodes = collectionsInGroup;
-          }
-        } else if (collectionCode && collectionCode !== "ALL") {
+        if (collectionCode && collectionCode !== "ALL") {
           params.collectionCode = collectionCode;
         }
 

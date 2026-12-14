@@ -26,7 +26,6 @@ import { useSettings } from "../context/EndpointSettings";
 import { FilterMode } from "./FilterType";
 import { useTheme } from "../context/ThemeContext";
 import { lightColours, darkColours } from "../styles/colours";
-import { getCollectionsInGroup } from "../utils/collectionGroupings";
 import { getLibrariesInGroup } from "../utils/libraryGroupings";
 import { useGarden } from "../context/garden/GardenContext";
 import LoadCultivationModal from "./LoadCultivationModal";
@@ -430,21 +429,8 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
 
     if (collectionsToProcess.length === 0) return undefined;
 
-    // Process collection groups and individual collections
-    const allCollections: string[] = [];
-
-    collectionsToProcess.forEach((code) => {
-      if (code.startsWith("GROUP_")) {
-        // Extract group name and get individual collections
-        const groupName = code.replace("GROUP_", "").replace(/_/g, " ");
-        const collectionsInGroup = getCollectionsInGroup(groupName);
-        allCollections.push(...collectionsInGroup);
-      } else {
-        allCollections.push(code);
-      }
-    });
-
-    return allCollections.length > 0 ? allCollections.join(",") : undefined;
+    // Groups stay as GROUP_ values here; the API functions expand them.
+    return collectionsToProcess.join(",");
   };
 
   // Helper: group a [month, count][] distribution into [year, count][] by summing each

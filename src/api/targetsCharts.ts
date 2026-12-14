@@ -1,3 +1,4 @@
+import { expandCollectionCodes } from "../utils/collectionGroupings";
 export type TargetsChartType =
   | "grubby"
   | "dead"
@@ -86,8 +87,9 @@ export const fetchTargetsCharts = async (
   if (libraryCode) {
     url += `libraryCode=${encodeURIComponent(libraryCode)}&`;
   }
-  if (collectionCode) {
-    url += `collectionCode=${encodeURIComponent(collectionCode)}&`;
+  const collectionCodes = await expandCollectionCodes(serverlessUrl, collectionCode);
+  if (collectionCodes) {
+    url += `collectionCode=${encodeURIComponent(collectionCodes)}&`;
   }
   if (status) {
     url += `status=${encodeURIComponent(status)}&`;

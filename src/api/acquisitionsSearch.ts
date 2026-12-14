@@ -1,3 +1,4 @@
+import { expandCollectionCodes } from '../utils/collectionGroupings';
 import { mapItemFields, handleApiError } from './utils';
 import { ShopBook } from './shopResults';
 
@@ -275,7 +276,10 @@ export const fetchAcquisitionsSearch = async (
   }
 
   const libraryParam = toApiParam(libraryCode, 'ALL_LIBRARIES');
-  const collectionParam = toApiParam(collectionCode, 'ALL');
+  const collectionParam = await expandCollectionCodes(
+    serverlessUrl,
+    toApiParam(collectionCode, 'ALL') ?? undefined,
+  );
 
   const chunks = chunkArray(cleanedEntries, MAX_ENTRIES_PER_CHUNK);
   const chunkResults: AcquisitionSearchResponse[] = [];

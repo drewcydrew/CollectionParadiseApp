@@ -6,7 +6,8 @@ import { lightColours } from "../styles/colours";
 import { LibraryChartDataResponse } from "../api/analysis";
 import { ChartSection } from "../types/types";
 import { ChartData } from "../types/types";
-import { getCollectionGroup } from "../utils/collectionGroupings";
+import { createCollectionGroupLookup } from "../utils/collectionGroupings";
+import { useCollectionGroups } from "../hooks/useCollectionGroups";
 import { unpackBarcodes } from "../components/Charts/barcodeList";
 import {
   ChartType,
@@ -71,7 +72,8 @@ const CHART_TITLE_TO_KEY: Record<string, string> = {
   "Top Authors": "top_authors",
   "Top Titles": "top_titles",
   "Transaction History": "transaction_location_history",
-  // "Collection Groups Distribution" intentionally omitted — it is synthetic (no API fetch)
+  // Built from the collection data, so that is what has to be loaded
+  "Collection Groups": "collection",
 };
 
 // Normalizes raw API items from both /chartdata (flat numbers) and /chartdata-detailed
@@ -186,7 +188,10 @@ const normalizeChartItems = (
 };
 
 // Aggregates normalized collection items into collection group buckets
-const buildCollectionGroups = (collectionItems: ChartData[]): ChartData[] => {
+const buildCollectionGroups = (
+  collectionItems: ChartData[],
+  getCollectionGroup: (collection: string) => string,
+): ChartData[] => {
   const groupedCollections = new Map<string, ChartData>();
 
   collectionItems.forEach((item) => {
@@ -467,6 +472,7 @@ const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
     analyzeChartVisibility,
   } = useTheme();
   const themedStyles = styles(colours);
+  const collectionGroups = useCollectionGroups();
   const isInitialLoadPending = !chartData && !error;
 
   const visibleChartTypeKeys = CHART_TYPE_KEYS.filter(({ key }) => {
@@ -556,7 +562,10 @@ const AnalyzeChartContainer: React.FC<AnalyzeChartContainerProps> = ({
         );
         return {
           title,
-          itemsByCategory: buildCollectionGroups(collectionItems),
+          itemsByCategory: buildCollectionGroups(
+            collectionItems,
+            createCollectionGroupLookup(collectionGroups),
+          ),
         };
       }
       const chartTypeData = chartData?.charts?.[key] as any;

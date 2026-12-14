@@ -1,4 +1,7 @@
-import { getCollectionGroup } from "../utils/collectionGroupings";
+import {
+  createCollectionGroupLookup,
+  type CollectionGroups,
+} from "../utils/collectionGroupings";
 import { ChartSection, ChartData, Book, HumeLibraryData } from "../types/types";
 
 /**
@@ -20,7 +23,10 @@ import { ChartSection, ChartData, Book, HumeLibraryData } from "../types/types";
  * - Date-based analysis (age, activity tracking)
  * - Collection grouping and organization
  */
-export const generateChartData = (books: Book[]): ChartSection[] | null => {
+export const generateChartData = (
+  books: Book[],
+  collectionGroups: CollectionGroups,
+): ChartSection[] | null => {
   const startTime = performance.now();
 
   // Early return for empty datasets
@@ -29,6 +35,7 @@ export const generateChartData = (books: Book[]): ChartSection[] | null => {
   }
 
   const items = books;
+  const getCollectionGroup = createCollectionGroupLookup(collectionGroups);
 
   /**
    * Category Value Extractor

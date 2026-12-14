@@ -11,6 +11,7 @@ import {
   import { WeedingDevParams } from './weeding';
   import { API_BASE_URL, mapItemFields, handleApiError } from './utils';
   import { getLibrariesInGroup } from '../utils/libraryGroupings';
+  import { decodeCollectionGroup, isCollectionGroupValue } from '../utils/collectionGroupings';
   
 
   
@@ -618,24 +619,21 @@ const buildItemsCountUrl = (serverlessUrl: string, params?: ItemsCountParams, ex
       queryParams.push(`libraryCode=${encodeURIComponent(params.libraryCode)}`);
     }
     
-    // Handle multiple collection codes by combining them into a comma-separated string
-    if (params.collectionCodes && params.collectionCodes.length > 0) {
-      // Filter out "ALL" and empty values
-      const validCollectionCodes = params.collectionCodes.filter(code => code !== "ALL" && code !== "");
-      if (validCollectionCodes.length > 0) {
-        const combinedCodes = validCollectionCodes.join(',');
-        queryParams.push(`collectionCode=${encodeURIComponent(combinedCodes)}`);
-      }
-    } else if (params.collectionCode && params.collectionCode !== "ALL") {
-      queryParams.push(`collectionCode=${encodeURIComponent(params.collectionCode)}`);
+    // Groups go to the server by name: /count works out their collections itself.
+    const collectionCodes = (params.collectionCodes?.length ? params.collectionCodes : [params.collectionCode ?? ""])
+      .flatMap((value) => value.split(","))
+      .map((code) => code.trim())
+      .filter((code) => code && code !== "ALL");
+    const explicitCodes = collectionCodes.filter((code) => !isCollectionGroupValue(code));
+    const groupNames = [
+      ...collectionCodes.filter(isCollectionGroupValue).map(decodeCollectionGroup),
+      ...(params.collectionGroups ?? []).filter((group) => group.trim()),
+    ];
+    if (explicitCodes.length > 0) {
+      queryParams.push(`collectionCode=${encodeURIComponent(explicitCodes.join(','))}`);
     }
-
-    // Fixed collection group names (resolved server-side against collection_groupings)
-    if (params.collectionGroups && params.collectionGroups.length > 0) {
-      const validGroups = params.collectionGroups.filter(group => group && group.trim() !== "");
-      if (validGroups.length > 0) {
-        queryParams.push(`collectionGroup=${encodeURIComponent(validGroups.join(','))}`);
-      }
+    if (groupNames.length > 0) {
+      queryParams.push(`collectionGroup=${encodeURIComponent([...new Set(groupNames)].join(','))}`);
     }
 
     // Add author parameter for search operations

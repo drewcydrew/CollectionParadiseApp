@@ -1,6 +1,5 @@
 import { Book } from '../types/types';
 import { API_BASE_URL, SERVERLESS_URL, mapItemFields, handleApiError } from './utils';
-import { getCollectionsInGroup } from '../utils/collectionGroupings';
 import { LibraryChartDataResponse } from './analysis';
 
 export interface FindPieChartResponse {

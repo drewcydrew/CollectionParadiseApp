@@ -14,7 +14,8 @@ import {
 } from "../../types/types";
 import { useTheme } from "../../context/ThemeContext";
 import { lightColours } from "../../styles/colours";
-import { getCollectionGroup } from "../../utils/collectionGroupings";
+import { createCollectionGroupLookup } from "../../utils/collectionGroupings";
+import { useCollectionGroups } from "../../hooks/useCollectionGroups";
 import { buildNotesGrouping } from "./notesChartGrouping";
 import { ChartType } from "../../components/Charts/ChartControls";
 import {
@@ -136,6 +137,7 @@ const HarvestCharts: React.FC<HarvestChartsProps> = ({
   // Use theme context instead of useColorScheme
   const { colours } = useTheme();
   const themedStyles = styles(colours);
+  const collectionGroups = useCollectionGroups();
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -845,6 +847,7 @@ const HarvestCharts: React.FC<HarvestChartsProps> = ({
 
     // 12. Collection Groups Distribution (using existing logic)
     if (sections.length > 0) {
+      const getCollectionGroup = createCollectionGroupLookup(collectionGroups);
       const collectionGroupStats = new Map<string, ChartData>();
       const collectionChartData = sections[0].itemsByCategory; // Use collection data
 
@@ -1134,7 +1137,7 @@ const HarvestCharts: React.FC<HarvestChartsProps> = ({
     }
 
     return sections;
-  }, [books, crop?.books, crop.type, currentLocationBooks]);
+  }, [books, crop?.books, crop.type, currentLocationBooks, collectionGroups]);
 
   if (isLoading) {
     return (

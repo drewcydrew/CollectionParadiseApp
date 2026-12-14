@@ -146,12 +146,13 @@ test("resolves selector groups and intersects them with chart crop selections", 
   const groupedScope = resolveTargetCropScope({
     libraryCode: ["GROUP_All_Digital_Collections"],
     collectionCode: ["GROUP_All_Adult_Fiction_Collections"],
+    collectionGroups: { "All Adult Fiction Collections": ["A-FICTION", "HORROR"] },
     isLibraryCollectionBypassed: false,
     selectedLibraries: [],
     selectedCollections: [],
   });
   assert.deepEqual(groupedScope.libraries, ["BorrowBox", "Cloud Library"]);
-  assert.ok(groupedScope.collections.includes("A-FICTION"));
+  assert.deepEqual(groupedScope.collections, ["A-FICTION", "HORROR"]);
   assert.equal(groupedScope.error, undefined);
 
   const selectedScope = resolveTargetCropScope({
@@ -196,6 +197,15 @@ test("does not widen an empty selector intersection and ignores bypassed filters
     selectedCollections: [],
   });
   assert.match(unresolvedGroupScope.error, /could not be resolved/);
+
+  const groupsNotLoadedScope = resolveTargetCropScope({
+    libraryCode: "ALL_LIBRARIES",
+    collectionCode: ["GROUP_All_Adult_Fiction_Collections"],
+    isLibraryCollectionBypassed: false,
+    selectedLibraries: [],
+    selectedCollections: [],
+  });
+  assert.match(groupsNotLoadedScope.error, /could not be resolved/);
 });
 
 test("rejects missing and conflicting thresholds", () => {

@@ -1,3 +1,4 @@
+import { expandCollectionCodes } from "../utils/collectionGroupings";
 import type { ResultsParams } from "./results";
 
 /** Per-collection counts from /transfer-targets. */
@@ -103,7 +104,10 @@ export const fetchTransferTargets = async (
   params: ResultsParams,
   signal?: AbortSignal,
 ): Promise<TransferTargetsResponse> => {
-  const query = buildTransferTargetsQuery(params);
+  const query = buildTransferTargetsQuery({
+    ...params,
+    collectionCode: await expandCollectionCodes(serverlessUrl, params.collectionCode),
+  });
   const url = `${serverlessUrl}/transfer-targets${query ? `?${query}` : ""}`;
   const response = signal ? await fetch(url, { signal }) : await fetch(url);
   if (!response.ok) {
@@ -147,6 +151,7 @@ export const fetchTransferSuggestion = async (
 ): Promise<TransferSuggestionResponse> => {
   const scope: ResultsParams = {
     ...params,
+    collectionCode: await expandCollectionCodes(serverlessUrl, params.collectionCode),
     minCharges: undefined,
     maxCharges: undefined,
     inactiveMonths: undefined,

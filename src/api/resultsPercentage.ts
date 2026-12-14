@@ -1,3 +1,4 @@
+import { expandCollectionCodes } from "../utils/collectionGroupings";
 export interface CollectionPercentage {
   collectionCode: string;
   matchingItems: number;
@@ -123,8 +124,9 @@ export const fetchResultsPercentage = async (
   if (libraryCode) {
     url += `libraryCode=${encodeURIComponent(libraryCode)}&`;
   }
-  if (collectionCode) {
-    url += `collectionCode=${encodeURIComponent(collectionCode)}&`;
+  const collectionCodes = await expandCollectionCodes(serverlessUrl, collectionCode);
+  if (collectionCodes) {
+    url += `collectionCode=${encodeURIComponent(collectionCodes)}&`;
   }
   if (bisac) {
     url += `bisac=${encodeURIComponent(bisac)}&`;

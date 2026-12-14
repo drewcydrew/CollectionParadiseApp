@@ -1,8 +1,5 @@
 import axios from "axios";
-import {
-  getCollectionsInGroup,
-  getAllCollectionGroups,
-} from "../../utils/collectionGroupings";
+import { expandCollectionCodes } from "../../utils/collectionGroupings";
 
 /**
  * Interface for subject search parameters
@@ -109,26 +106,9 @@ export const searchBooksBySubject = async (
       queryParams.append("library", library.trim());
     }
 
-    // NEW: Handle collection groups - expand group selections to individual collections
-    if (collection && collection.trim() !== "") {
-      const collectionValue = collection.trim();
-
-      // Check if this is a collection group
-      const allGroups = getAllCollectionGroups();
-      const isCollectionGroup = allGroups.includes(collectionValue);
-
-      if (isCollectionGroup) {
-        // Expand the group to individual collections
-        const collectionsInGroup = getCollectionsInGroup(collectionValue);
-
-        if (collectionsInGroup.length > 0) {
-          // Join multiple collections with commas (API supports this)
-          queryParams.append("collection", collectionsInGroup.join(","));
-        }
-      } else {
-        // Single collection or comma-separated list
-        queryParams.append("collection", collectionValue);
-      }
+    const collectionCodes = await expandCollectionCodes(serverlessUrl, collection);
+    if (collectionCodes) {
+      queryParams.append("collection", collectionCodes);
     }
 
     // Add sorting parameters

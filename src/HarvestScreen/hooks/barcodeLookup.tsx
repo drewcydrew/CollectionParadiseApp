@@ -3,7 +3,7 @@ import { applyCoverImageSizeToUrl } from "../../api/coverImageUrl";
 import { Item } from "../../types/types";
 import { mapItemFields } from "../../api/utils";
 import { Book } from "../../types/types";
-import { getCollectionsInGroup } from "../../utils/collectionGroupings";
+import { expandCollectionCodes } from "../../utils/collectionGroupings";
 
 /**
  * Interface for the detailed book response
@@ -263,26 +263,9 @@ export const searchBooks = async (
       queryParams.append("libraryCode", libraryCode.trim());
     }
 
-    // Handle collectionCode with group unpacking
-    if (
-      collectionCode &&
-      collectionCode.trim() !== "" &&
-      collectionCode !== "ALL" &&
-      collectionCode !== "ALL_COLLECTIONS"
-    ) {
-      // Check if it's a collection group
-      if (collectionCode.startsWith("GROUP_")) {
-        const groupName = collectionCode
-          .replace("GROUP_", "")
-          .replace(/_/g, " ");
-        const collectionsInGroup = getCollectionsInGroup(groupName);
-
-        if (collectionsInGroup.length > 0) {
-          queryParams.append("collectionCode", collectionsInGroup.join(","));
-        }
-      } else {
-        queryParams.append("collectionCode", collectionCode.trim());
-      }
+    const collectionCodes = await expandCollectionCodes(serverlessUrl, collectionCode);
+    if (collectionCodes) {
+      queryParams.append("collectionCode", collectionCodes);
     }
 
     // Add sorting parameters

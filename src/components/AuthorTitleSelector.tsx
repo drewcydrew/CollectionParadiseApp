@@ -13,7 +13,6 @@ import Panel from "./Panel";
 import { useTheme } from "../context/ThemeContext";
 import { lightColours } from "../styles/colours";
 import { fetchItemsCount } from "../api/libraryCollectionStats";
-import { getCollectionsInGroup } from "../utils/collectionGroupings";
 import { useSettings } from "../context/EndpointSettings";
 import Button, { IconButton } from "./Button";
 
@@ -176,16 +175,7 @@ const AuthorTitleSelector: React.FC<AuthorTitleSelectorProps> = ({
           params.libraryCode = libraryCode;
         }
 
-        // Handle collection groups vs individual collections
-        if (collectionCode && collectionCode.startsWith("GROUP_")) {
-          const groupName = collectionCode
-            .replace("GROUP_", "")
-            .replace(/_/g, " ");
-          const collectionsInGroup = getCollectionsInGroup(groupName);
-          if (collectionsInGroup.length > 0) {
-            params.collectionCodes = collectionsInGroup;
-          }
-        } else if (collectionCode && collectionCode !== "ALL") {
+        if (collectionCode && collectionCode !== "ALL") {
           params.collectionCode = collectionCode;
         }
 

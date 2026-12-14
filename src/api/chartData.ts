@@ -3,7 +3,7 @@ import { LibraryChartDataResponse } from './analysis';
 import { FindParams } from './find';
 import { WeedingDevParams } from '../types/types'; // Updated import to use types file
 import { EnhancedTransferParams } from './transfers';
-import { getCollectionsInGroup } from '../utils/collectionGroupings';
+import { expandCollectionCodes } from '../utils/collectionGroupings';
 
 export interface ChartDataParams {
   // Library and collection filters - UPDATED to support arrays
@@ -93,22 +93,9 @@ export const getChartData = async (serverlessUrl: string, params: ChartDataParam
     }
   }
 
-  // Handle collectionCode - can be a single string or array of strings
-  if (params.collectionCode) {
-    if (Array.isArray(params.collectionCode)) {
-      // Multiple collection codes - combine them into a comma-separated string
-      const combinedCodes = params.collectionCode.join(',');
-      url += `collectionCode=${encodeURIComponent(combinedCodes)}&`;
-      // NEW: Add console logging for multiple collections
-      console.log(`[ChartData] Multiple collection codes being sent:`, params.collectionCode);
-    } else {
-      // Single collection code
-      url += `collectionCode=${encodeURIComponent(params.collectionCode)}&`;
-      // NEW: Add console logging for single collection
-      console.log(`[ChartData] Single collection code being sent:`, params.collectionCode);
-    }
-  } else {
-    console.log(`[ChartData] No collection codes specified - using all collections`);
+  const collectionCodes = await expandCollectionCodes(serverlessUrl, params.collectionCode);
+  if (collectionCodes) {
+    url += `collectionCode=${encodeURIComponent(collectionCodes)}&`;
   }
 
   // Add status parameter for Find operations (join multiple statuses with commas)
@@ -494,9 +481,10 @@ export const fetchAllFindPieData = async (
  * requesting a single chart type at a time (lazy loading).
  * Uses /api/chartdata-detailed which accepts a `charts=<type>` parameter.
  */
-const buildDetailedQueryParams = (
+const buildDetailedQueryParams = async (
+  serverlessUrl: string,
   params: ChartDataParams & { charts?: string },
-): URLSearchParams => {
+): Promise<URLSearchParams> => {
   const queryParams = new URLSearchParams();
 
   if (params.libraryCode) {
@@ -507,13 +495,8 @@ const buildDetailedQueryParams = (
     }
   }
 
-  if (params.collectionCode) {
-    if (Array.isArray(params.collectionCode)) {
-      queryParams.set("collectionCode", params.collectionCode.join(","));
-    } else {
-      queryParams.set("collectionCode", params.collectionCode);
-    }
-  }
+  const collectionCodes = await expandCollectionCodes(serverlessUrl, params.collectionCode);
+  if (collectionCodes) queryParams.set("collectionCode", collectionCodes);
 
   if (params.author?.trim()) queryParams.set("author", params.author.trim());
   if (params.title?.trim()) queryParams.set("title", params.title.trim());
@@ -615,7 +598,7 @@ export const fetchDetailedChartData = async (
   serverlessUrl: string,
   params: ChartDataParams & { charts?: string },
 ): Promise<ChartDataResponse> => {
-  const queryParams = buildDetailedQueryParams(params);
+  const queryParams = await buildDetailedQueryParams(serverlessUrl, params);
   return fetchChartEndpoint(
     `${serverlessUrl}/chartdata-detailed?${queryParams.toString()}`,
     "Detailed",
@@ -631,7 +614,7 @@ export const fetchTopTitlesChartData = async (
   serverlessUrl: string,
   params: ChartDataParams & { months: number | "all" },
 ): Promise<ChartDataResponse> => {
-  const queryParams = buildDetailedQueryParams(params);
+  const queryParams = await buildDetailedQueryParams(serverlessUrl, params);
   queryParams.set("months", String(params.months));
   return fetchChartEndpoint(
     `${serverlessUrl}/chartdata-top-titles?${queryParams.toString()}`,
@@ -648,7 +631,7 @@ export const fetchTopAuthorsChartData = async (
   serverlessUrl: string,
   params: ChartDataParams & { months: number | "all" },
 ): Promise<ChartDataResponse> => {
-  const queryParams = buildDetailedQueryParams(params);
+  const queryParams = await buildDetailedQueryParams(serverlessUrl, params);
   queryParams.set("months", String(params.months));
   return fetchChartEndpoint(
     `${serverlessUrl}/chartdata-top-authors?${queryParams.toString()}`,

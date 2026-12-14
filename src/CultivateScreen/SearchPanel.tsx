@@ -12,7 +12,6 @@ import SearchResults from "./SearchResults";
 import { fetchItemsCount } from "../api/libraryCollectionStats";
 import { FindStatusType } from "../api/find";
 import { WeedType } from "../types/types";
-import { getCollectionsInGroup } from "../utils/collectionGroupings";
 import { getLibrariesInGroup } from "../utils/libraryGroupings";
 import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
@@ -305,6 +304,13 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
             ? []
             : normalizeLocationCodes(neverBorrowedAt);
 
+          // Groups stay as GROUP_ values here; fetchItemsCount sends them as groups.
+          const collectionCodes = (
+            Array.isArray(collectionCode) ? collectionCode : [collectionCode]
+          ).filter((code) => code && code !== "ALL");
+          const processedCollectionCode =
+            collectionCodes.length > 0 ? collectionCodes : undefined;
+
           if (mode === "weeding") {
             console.log("Fetching weeding count with params:", {
               libraryCode,
@@ -323,45 +329,6 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
               subject,
             });
 
-            // Handle collection groups vs individual collections - updated for arrays
-            let processedCollectionCode: string[] | undefined;
-
-            if (Array.isArray(collectionCode)) {
-              const validCodes = collectionCode.filter(
-                (code) => code !== "ALL" && code !== "",
-              );
-              if (validCodes.length > 0) {
-                const allCollections: string[] = [];
-
-                validCodes.forEach((code) => {
-                  if (code.startsWith("GROUP_")) {
-                    const groupName = code
-                      .replace("GROUP_", "")
-                      .replace(/_/g, " ");
-                    const collectionsInGroup = getCollectionsInGroup(groupName);
-                    allCollections.push(...collectionsInGroup);
-                  } else {
-                    allCollections.push(code);
-                  }
-                });
-
-                processedCollectionCode =
-                  allCollections.length > 0 ? allCollections : undefined;
-              }
-            } else if (collectionCode && collectionCode !== "ALL") {
-              if (collectionCode.startsWith("GROUP_")) {
-                const groupName = collectionCode
-                  .replace("GROUP_", "")
-                  .replace(/_/g, " ");
-                const collectionsInGroup = getCollectionsInGroup(groupName);
-                processedCollectionCode =
-                  collectionsInGroup.length > 0
-                    ? collectionsInGroup
-                    : undefined;
-              } else {
-                processedCollectionCode = [collectionCode];
-              }
-            }
 
             const weedingParams = {
               // Handle multiple library codes
@@ -475,45 +442,6 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
             // Only set the total count from server response for initial display
             if (isCurrent) setCount(countResponse.total);
           } else if (mode === "find") {
-            // Handle collection groups vs individual collections for find mode - updated for arrays
-            let processedCollectionCode: string[] | undefined;
-
-            if (Array.isArray(collectionCode)) {
-              const validCodes = collectionCode.filter(
-                (code) => code !== "ALL" && code !== "",
-              );
-              if (validCodes.length > 0) {
-                const allCollections: string[] = [];
-
-                validCodes.forEach((code) => {
-                  if (code.startsWith("GROUP_")) {
-                    const groupName = code
-                      .replace("GROUP_", "")
-                      .replace(/_/g, " ");
-                    const collectionsInGroup = getCollectionsInGroup(groupName);
-                    allCollections.push(...collectionsInGroup);
-                  } else {
-                    allCollections.push(code);
-                  }
-                });
-
-                processedCollectionCode =
-                  allCollections.length > 0 ? allCollections : undefined;
-              }
-            } else if (collectionCode && collectionCode !== "ALL") {
-              if (collectionCode.startsWith("GROUP_")) {
-                const groupName = collectionCode
-                  .replace("GROUP_", "")
-                  .replace(/_/g, " ");
-                const collectionsInGroup = getCollectionsInGroup(groupName);
-                processedCollectionCode =
-                  collectionsInGroup.length > 0
-                    ? collectionsInGroup
-                    : undefined;
-              } else {
-                processedCollectionCode = [collectionCode];
-              }
-            }
 
             // Keep status normalization local to the count flow so selected status
             // values always map to a valid /count status query.
@@ -606,45 +534,6 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
               if (isCurrent) setCount(countResponse.total);
             }
           } else {
-            // Handle collection groups vs individual collections for transfer mode - updated for arrays
-            let processedCollectionCode: string[] | undefined;
-
-            if (Array.isArray(collectionCode)) {
-              const validCodes = collectionCode.filter(
-                (code) => code !== "ALL" && code !== "",
-              );
-              if (validCodes.length > 0) {
-                const allCollections: string[] = [];
-
-                validCodes.forEach((code) => {
-                  if (code.startsWith("GROUP_")) {
-                    const groupName = code
-                      .replace("GROUP_", "")
-                      .replace(/_/g, " ");
-                    const collectionsInGroup = getCollectionsInGroup(groupName);
-                    allCollections.push(...collectionsInGroup);
-                  } else {
-                    allCollections.push(code);
-                  }
-                });
-
-                processedCollectionCode =
-                  allCollections.length > 0 ? allCollections : undefined;
-              }
-            } else if (collectionCode && collectionCode !== "ALL") {
-              if (collectionCode.startsWith("GROUP_")) {
-                const groupName = collectionCode
-                  .replace("GROUP_", "")
-                  .replace(/_/g, " ");
-                const collectionsInGroup = getCollectionsInGroup(groupName);
-                processedCollectionCode =
-                  collectionsInGroup.length > 0
-                    ? collectionsInGroup
-                    : undefined;
-              } else {
-                processedCollectionCode = [collectionCode];
-              }
-            }
 
             const transferParams = {
               // Handle multiple library codes - consistent with weeding mode (use libraryCodes array)

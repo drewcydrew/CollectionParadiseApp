@@ -15,7 +15,6 @@ import Button, { IconButton } from "../components/Button";
 import Badge from "../components/Badge";
 import { fetchStatistics, StatisticsResponse } from "../api/statistics";
 import { useSettings } from "../context/EndpointSettings";
-import { getCollectionsInGroup } from "../utils/collectionGroupings";
 
 export type AnalysisTargetsFilterType =
   | "age"
@@ -71,16 +70,7 @@ const processCollectionCode = (
   const arr = Array.isArray(code) ? code : [code];
   const filtered = arr.filter((c) => c !== "ALL" && c !== "");
   if (filtered.length === 0) return undefined;
-  const expanded: string[] = [];
-  filtered.forEach((c) => {
-    if (c.startsWith("GROUP_")) {
-      const groupName = c.replace("GROUP_", "").replace(/_/g, " ");
-      expanded.push(...getCollectionsInGroup(groupName));
-    } else {
-      expanded.push(c);
-    }
-  });
-  return expanded.length > 0 ? expanded.join(",") : undefined;
+  return filtered.join(",");
 };
 
 const processBisac = (

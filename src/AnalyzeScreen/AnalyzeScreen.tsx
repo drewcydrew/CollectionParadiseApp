@@ -37,10 +37,6 @@ import {
   TopTitlesMonths,
 } from "../components/Charts/ChartControlsShared";
 import type { LibraryChartDataResponse } from "../api/analysis";
-import {
-  getAllCollectionGroups,
-  getCollectionsInGroup,
-} from "../utils/collectionGroupings";
 import { getLibrariesInGroup } from "../utils/libraryGroupings";
 import { usePreferences } from "../context/CultivatePreferences";
 import { useSettings } from "../context/EndpointSettings";
@@ -284,7 +280,7 @@ const AnalyzeScreen: React.FC<AnalyzeScreenProps> = ({ navigation, route }) => {
     return value || "";
   };
 
-  // UPDATED: Helper function to handle collection groups for chart API - now properly handles arrays
+  // Groups stay as GROUP_ values here; the API functions expand them.
   const processCollectionForChart = (
     collectionValue: string | string[],
   ): string | string[] | undefined => {
@@ -298,30 +294,13 @@ const AnalyzeScreen: React.FC<AnalyzeScreenProps> = ({ navigation, route }) => {
         return undefined; // All collections
       }
 
-      // Process each collection code (including groups)
-      const processedCollections: string[] = [];
-
-      validCodes.forEach((code) => {
-        if (code.startsWith("GROUP_")) {
-          const groupName = code.replace("GROUP_", "").replace(/_/g, " ");
-          const collectionsInGroup = getCollectionsInGroup(groupName);
-          processedCollections.push(...collectionsInGroup);
-        } else {
-          processedCollections.push(code);
-        }
-      });
-
-      return processedCollections.length > 0 ? processedCollections : undefined;
+      return validCodes;
     } else {
       // Single collection code (existing logic)
       const singleValue = collectionValue;
 
       if (!singleValue || singleValue === "ALL") {
         return undefined;
-      } else if (singleValue.startsWith("GROUP_")) {
-        const groupName = singleValue.replace("GROUP_", "").replace(/_/g, " ");
-        const collectionsInGroup = getCollectionsInGroup(groupName);
-        return collectionsInGroup.length > 0 ? collectionsInGroup : undefined;
       } else {
         return singleValue;
       }

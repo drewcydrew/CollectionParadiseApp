@@ -3,6 +3,7 @@ import { useWindowDimensions, Platform } from "react-native";
 import { Book } from "../../types/types";
 import { HarvestState } from "./useHarvestState";
 import { generateChartData } from "../generateChartData";
+import { useCollectionGroups } from "../../hooks/useCollectionGroups";
 import {
   getTitlePresenceIsOnlyCopy,
   getTitlePresenceLibraryCodes,
@@ -522,23 +523,27 @@ export const useHarvestData = (localBooks: Book[], state: HarvestState, crop?: a
   const filteredBooks = filterResult.filtered;
   const locationChartBooks = filterResult.withoutBarcodeFilter;
 
+  const collectionGroups = useCollectionGroups();
+
   // Memoized chart data generation with caching
   const getChartSections = useCallback(() => {
     if (
       state.chartDataCache.current.books === filteredBooks &&
+      state.chartDataCache.current.collectionGroups === collectionGroups &&
       state.chartDataCache.current.chartSections
     ) {
       return state.chartDataCache.current.chartSections;
     }
 
-    const newChartSections = generateChartData(filteredBooks);
+    const newChartSections = generateChartData(filteredBooks, collectionGroups);
     state.chartDataCache.current = {
       books: filteredBooks,
+      collectionGroups,
       chartSections: newChartSections,
     };
 
     return newChartSections;
-  }, [filteredBooks, state.chartDataCache]);
+  }, [filteredBooks, collectionGroups, state.chartDataCache]);
 
   // NEW: Separate data arrays for each view mode (kept for backward compatibility)
   const listData = useMemo(() => {

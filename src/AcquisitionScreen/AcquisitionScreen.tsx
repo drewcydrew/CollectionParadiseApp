@@ -46,7 +46,6 @@ import {
 } from "../api/acquisitionsSearch";
 import { PresetList } from "../utils/presetLists";
 import { parseEntryLines } from "../utils/acquisitionEntries";
-import { getCollectionsInGroup } from "../utils/collectionGroupings";
 import {
   BookMetadataEntry,
   BookMetadataResponse,
@@ -487,19 +486,7 @@ const AcquisitionScreen: React.FC<AcquisitionScreenProps> = ({
       return undefined;
     }
 
-    const expandedCollections = validValues.flatMap((code) => {
-      if (!code.startsWith("GROUP_")) {
-        return [code];
-      }
-
-      const groupName = code.replace("GROUP_", "").replace(/_/g, " ");
-      return getCollectionsInGroup(groupName);
-    });
-    const uniqueCollections = [...new Set(expandedCollections)].filter(
-      (code) => code.length > 0,
-    );
-
-    if (uniqueCollections.length === 0) return undefined;
+    const uniqueCollections = [...new Set(validValues)];
     return uniqueCollections.length === 1
       ? uniqueCollections[0]
       : uniqueCollections;

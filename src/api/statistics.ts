@@ -1,4 +1,5 @@
 // Self-contained types for the statistics API
+import { expandCollectionCodes } from '../utils/collectionGroupings';
 import { getLibrariesInGroup } from '../utils/libraryGroupings';
 export interface StatisticsResponse {
   count: number;
@@ -113,9 +114,9 @@ export const fetchStatistics = async (
   }
 
   // Handle collection codes - support both single and comma-separated strings
-  if (collectionCode) {
-    // collectionCode can now be a comma-separated string of multiple collection codes
-    url += `collectionCode=${encodeURIComponent(collectionCode)}&`;
+  const collectionCodes = await expandCollectionCodes(serverlessUrl, collectionCode);
+  if (collectionCodes) {
+    url += `collectionCode=${encodeURIComponent(collectionCodes)}&`;
   }
 
   // NEW: Add status parameter handling

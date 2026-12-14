@@ -5,6 +5,7 @@ import Panel from "../components/Panel";
 import Button, { IconButton } from "../components/Button";
 import { useTheme } from "../context/ThemeContext";
 import { useSettings } from "../context/EndpointSettings";
+import { useCollectionGroups } from "../hooks/useCollectionGroups";
 import { saveTargetsMetricValue } from "../api/targetsCharts";
 import {
   buildHealthyItemsSummary,
@@ -138,6 +139,7 @@ const TargetsSummaryChart: React.FC<Props> = ({
 }) => {
   const { colours } = useTheme();
   const { serverlessUrl } = useSettings();
+  const collectionGroups = useCollectionGroups();
   const reducedMotion = useReducedMotion();
   const themed = useMemo(() => createTargetsSummaryStyles(colours), [colours]);
   const { width, height } = useWindowDimensions();
@@ -278,6 +280,7 @@ const TargetsSummaryChart: React.FC<Props> = ({
       libraryCode,
       collectionCode,
       isLibraryCollectionBypassed,
+      collectionGroups,
       selectedLibraries: fallback.library ? [fallback.library] : libraries,
       selectedCollections: fallback.collection ? [fallback.collection] : collections,
     });

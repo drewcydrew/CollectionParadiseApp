@@ -6,7 +6,7 @@ import {
   TitlePresenceCheckoutHistory,
 } from '../types/types';
 import { mapItemFields, handleApiError } from './utils';
-import { getCollectionsInGroup } from '../utils/collectionGroupings';
+import { expandCollectionCodes } from '../utils/collectionGroupings';
 import { getLibrariesInGroup } from '../utils/libraryGroupings';
 import type { HealthyItemsMetricKey } from './targetsCharts';
 import { MAX_CROP_ITEMS } from "../constants/cropLimits";
@@ -217,25 +217,13 @@ const buildLibraryCodeParam = (libraryCode?: string): string | null => {
 };
 
 /** Converts a comma-separated collection code string to a clean, encoded URL value.
- *  Strips "ALL" and empty entries. Expands GROUP_ entries into their member collections. */
-const buildCollectionCodeParam = (collectionCode?: string): string | null => {
-  if (!collectionCode) return null;
-  const rawCodes = collectionCode
-    .split(',')
-    .map(c => c.trim())
-    .filter(c => c !== '' && c !== 'ALL');
-  if (rawCodes.length === 0) return null;
-
-  const expanded: string[] = [];
-  for (const code of rawCodes) {
-    if (code.startsWith('GROUP_')) {
-      const groupName = code.replace('GROUP_', '').replace(/_/g, ' ');
-      expanded.push(...getCollectionsInGroup(groupName));
-    } else {
-      expanded.push(code);
-    }
-  }
-  return expanded.length > 0 ? encodeURIComponent(expanded.join(',')) : null;
+ *  Strips "ALL" and empty entries. Expands GROUP_ entries using the server's collection groups. */
+const buildCollectionCodeParam = async (
+  serverlessUrl: string,
+  collectionCode?: string,
+): Promise<string | null> => {
+  const codes = await expandCollectionCodes(serverlessUrl, collectionCode);
+  return codes ? encodeURIComponent(codes) : null;
 };
 
 /** Converts a comma-separated excluded library code string to a clean, encoded URL value.
@@ -282,7 +270,7 @@ export const fetchResults = async (
   const libCode = buildLibraryCodeParam(params.libraryCode);
   if (libCode) url += `libraryCode=${libCode}&`;
 
-  const colCode = buildCollectionCodeParam(params.collectionCode);
+  const colCode = await buildCollectionCodeParam(serverlessUrl, params.collectionCode);
   if (colCode) url += `collectionCode=${colCode}&`;
 
   const exclCode = buildExcludedLibrariesParam(params.excludedLibraries);
@@ -396,7 +384,7 @@ export const fetchResultsAggregated = async (
   const libCode = buildLibraryCodeParam(params.libraryCode);
   if (libCode) url += `libraryCode=${libCode}&`;
 
-  const colCode = buildCollectionCodeParam(params.collectionCode);
+  const colCode = await buildCollectionCodeParam(serverlessUrl, params.collectionCode);
   if (colCode) url += `collectionCode=${colCode}&`;
 
   const exclCode = buildExcludedLibrariesParam(params.excludedLibraries);
@@ -534,7 +522,7 @@ export const fetchResultsLite = async (
   const libCode = buildLibraryCodeParam(params.libraryCode);
   if (libCode) url += `libraryCode=${libCode}&`;
 
-  const colCode = buildCollectionCodeParam(params.collectionCode);
+  const colCode = await buildCollectionCodeParam(serverlessUrl, params.collectionCode);
   if (colCode) url += `collectionCode=${colCode}&`;
 
   const exclCode = buildExcludedLibrariesParam(params.excludedLibraries);
@@ -727,7 +715,7 @@ export const fetchSimpleSearchResults = async (
   const libCode = buildLibraryCodeParam(params.libraryCode);
   if (libCode) url += `libraryCode=${libCode}&`;
 
-  const colCode = buildCollectionCodeParam(params.collectionCode);
+  const colCode = await buildCollectionCodeParam(serverlessUrl, params.collectionCode);
   if (colCode) url += `collectionCode=${colCode}&`;
 
   url += `title=${encodeURIComponent(params.title.trim())}&`;
@@ -956,7 +944,7 @@ export const fetchCheckoutHistoryByTitle = async (
     if (libCode) url += `libraryCode=${libCode}&`;
   }
   if (params.collectionCode?.trim()) {
-    const colCode = buildCollectionCodeParam(params.collectionCode);
+    const colCode = await buildCollectionCodeParam(serverlessUrl, params.collectionCode);
     if (colCode) url += `collectionCode=${colCode}&`;
   }
   if (params.detailed) {
@@ -1032,7 +1020,7 @@ export const fetchCheckoutHistoryByAuthor = async (
     if (libCode) url += `libraryCode=${libCode}&`;
   }
   if (params.collectionCode?.trim()) {
-    const colCode = buildCollectionCodeParam(params.collectionCode);
+    const colCode = await buildCollectionCodeParam(serverlessUrl, params.collectionCode);
     if (colCode) url += `collectionCode=${colCode}&`;
   }
   if (params.detailed) {
