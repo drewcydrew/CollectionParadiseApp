@@ -2,7 +2,7 @@
   "expo": {
     "name": "Collection Paradise",
     "slug": "library-lookup",
-    "version": "3.4.6",
+    "version": "3.5.0",
     "scheme": "librarylookup",
     "orientation": "default",
     "icon": "./assets/logonew.png",
@@ -17,7 +17,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.drew92.librarylookup",
-      "buildNumber": "229",
+      "buildNumber": "230",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "The app uses the camera to scan book barcodes, and to take cover images for collections.",
