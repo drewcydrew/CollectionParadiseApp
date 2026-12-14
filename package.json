@@ -50,7 +50,6 @@
     "firebase": "^11.6.0",
     "idb": "^8.0.3",
     "jszip": "^3.10.2",
-    "metro-runtime": "^0.87.0",
     "nodemailer": "^7.0.3",
     "phosphor-react-native": "^3.0.3",
     "react": "19.1.0",
