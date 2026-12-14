@@ -22,7 +22,8 @@ import { useMetricCropSave } from "./useMetricCropSave";
 import { useSummaryFilters } from "./useSummaryFilters";
 import CollectionGaugeCard from "./CollectionGaugeCard";
 import LibraryGaugeCard from "./LibraryGaugeCard";
-import { getLibraryGridPlan, planFromColumns, splitRowsByCounts } from "./libraryGridPlan";
+import type { LibraryGridPlan } from "./libraryGridPlan";
+import { getLibraryGridPlan, getNativeLibraryPlan, splitRowsByCounts } from "./libraryGridPlan";
 import MetricGaugeCard from "./MetricGaugeCard";
 import MetricValueEditModal from "./MetricValueEditModal";
 import type { MetricEditDraftSeed } from "./MetricValueEditModal";
@@ -48,12 +49,13 @@ import {
   GRID_GAP,
   METRIC_CARD_ORDER,
   MIN_CARD_WIDTH,
-  TABLET_LANDSCAPE_CARD_HEIGHT,
-  TABLET_LANDSCAPE_COLLECTION_HEIGHT,
-  TABLET_MIN_COLLECTION_CARD_WIDTH,
-  TABLET_PORTRAIT_CARD_HEIGHT,
-  TABLET_PORTRAIT_COLLECTION_HEIGHT,
+  NATIVE_MIN_COLLECTION_CARD_WIDTH,
+  NATIVE_MIN_DENSE_COLLECTION_CARD_WIDTH,
+  NATIVE_MIN_LIBRARY_CARD_WIDTH,
+  NATIVE_MIN_METRIC_CARD_WIDTH,
   getAdaptiveGridLayout,
+  getNativeContentWidth,
+  getNativeGridColumns,
   gridRows,
 } from "./summaryGridLayout";
 import {
@@ -106,6 +108,10 @@ type MetricEditTarget = {
   unhealthyTargetPercent: number | null;
 };
 
+/** Loading placeholder heights on native, close to those of the loaded cards. */
+const NATIVE_SKELETON_HEIGHT = 220;
+const NATIVE_COLLECTION_SKELETON_HEIGHT = 150;
+
 /** When true, collection cards show a single-colour bar and no distribution legend. */
 export const COLLECTION_TOTALS_ONLY = true;
 
@@ -142,25 +148,17 @@ const TargetsSummaryChart: React.FC<Props> = ({
   const collectionGroups = useCollectionGroups();
   const reducedMotion = useReducedMotion();
   const themed = useMemo(() => createTargetsSummaryStyles(colours), [colours]);
-  const { width, height } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const metricCropSave = useMetricCropSave();
-  const isTabletLayout = Platform.OS === "ios" && Platform.isPad;
-  const isTabletLandscape = isTabletLayout && width > height;
+  // Web fits fixed-height cards into a quadrant frame. React Native neither grows nor clips such a card when its
+  // text needs more room, so native stacks the sections and lets the content set every card's height.
+  const contentSized = Platform.OS !== "web";
   const isDesktopScreen = width >= 1200;
-  const contentWidth = Math.max(1, width - 48);
-  const gridColumnCount = isTabletLayout
-    ? Math.max(1, Math.floor((contentWidth + GRID_GAP) /
-      (TABLET_MIN_COLLECTION_CARD_WIDTH + GRID_GAP)))
-    : width >= 1200 ? 4 : width >= 900 ? 3 : width >= 600 ? 2 : 1;
-  const isWideSummary = isDesktopScreen || isTabletLayout;
+  const contentWidth = contentSized ? getNativeContentWidth(width) : Math.max(1, width - 48);
+  const gridColumnCount = width >= 1200 ? 4 : width >= 900 ? 3 : width >= 600 ? 2 : 1;
+  const isWideSummary = isDesktopScreen && !contentSized;
   const topGridColumnCount = isWideSummary ? 2 : gridColumnCount;
   const topGroupWidth = isWideSummary ? Math.max(1, (contentWidth - 16) / 2) : contentWidth;
-  const tabletTopCardHeight = isTabletLandscape
-    ? TABLET_LANDSCAPE_CARD_HEIGHT
-    : TABLET_PORTRAIT_CARD_HEIGHT;
-  const tabletCollectionCardHeight = isTabletLandscape
-    ? TABLET_LANDSCAPE_COLLECTION_HEIGHT
-    : TABLET_PORTRAIT_COLLECTION_HEIGHT;
   const libraryBaseRows = Math.ceil(4 / topGridColumnCount);
   // There are only four health attributes, so they never use more than two columns: a 2 x 2 grid instead of
   // three cards and a lone fourth on medium-width screens.
@@ -454,44 +452,72 @@ const TargetsSummaryChart: React.FC<Props> = ({
     },
   };
 
-  const collectionBaseRows = isTabletLayout
-    ? Math.max(1, Math.ceil(visibleCollectionRows.length / gridColumnCount))
-    : Math.ceil(8 / gridColumnCount);
+  const collectionBaseRows = Math.ceil(8 / gridColumnCount);
   const simplifiedCollectionMode = visibleCollectionRows.length > COMPACT_COLLECTION_THRESHOLD;
-  const libraryGridLayout = getAdaptiveGridLayout(
+  const libraryFrame = getAdaptiveGridLayout(
     libraryRows.length,
     topGridColumnCount,
     libraryBaseRows,
     topGroupWidth,
     MIN_CARD_WIDTH,
-    isTabletLayout ? tabletTopCardHeight : BASE_CARD_HEIGHT,
+    BASE_CARD_HEIGHT,
   );
-  const metricGridLayout = getAdaptiveGridLayout(
+  const metricFrame = getAdaptiveGridLayout(
     metricRows.length,
     metricGridColumnCount,
     metricBaseRows,
     topGroupWidth,
     MIN_CARD_WIDTH,
-    isTabletLayout ? tabletTopCardHeight : BASE_CARD_HEIGHT,
+    BASE_CARD_HEIGHT,
   );
-  const collectionGridLayout = getAdaptiveGridLayout(
+  const collectionFrame = getAdaptiveGridLayout(
     visibleCollectionRows.length,
     gridColumnCount,
     collectionBaseRows,
     contentWidth,
     simplifiedCollectionMode ? COMPACT_COLLECTION_MIN_CARD_WIDTH : MIN_CARD_WIDTH,
-    isTabletLayout ? tabletCollectionCardHeight : BASE_CARD_HEIGHT,
+    BASE_CARD_HEIGHT,
   );
-  // Tablets keep the fixed compact grid; other layouts size every library card to fill its row.
-  const libraryPlan = isTabletLayout
-    ? planFromColumns(libraryRows.length, libraryGridLayout, topGroupWidth, GRID_GAP)
+  const nativeColumns = {
+    libraries: getNativeGridColumns(contentWidth, NATIVE_MIN_LIBRARY_CARD_WIDTH, fontScale),
+    metrics: getNativeGridColumns(contentWidth, NATIVE_MIN_METRIC_CARD_WIDTH, fontScale, [1, 2, 4]),
+    collections: getNativeGridColumns(
+      contentWidth,
+      simplifiedCollectionMode ? NATIVE_MIN_DENSE_COLLECTION_CARD_WIDTH : NATIVE_MIN_COLLECTION_CARD_WIDTH,
+      fontScale,
+    ),
+  };
+  // Heights are left out on native so that the content decides them.
+  const metricGridLayout = contentSized
+    ? { columns: nativeColumns.metrics, cardScale: 1 }
+    : metricFrame;
+  const collectionGridLayout = contentSized
+    ? { columns: nativeColumns.collections, cardScale: 1 }
+    : collectionFrame;
+  const libraryPlan: Pick<LibraryGridPlan, "rows" | "cellWidths"> & Partial<LibraryGridPlan> = contentSized
+    ? getNativeLibraryPlan(libraryRows.length, nativeColumns.libraries, contentWidth, GRID_GAP)
     : getLibraryGridPlan({
       count: libraryRows.length,
       frameWidth: topGroupWidth,
-      frameHeight: libraryGridLayout.frameHeight,
+      frameHeight: libraryFrame.frameHeight,
       gap: GRID_GAP,
       maxCellHeight: isWideSummary ? Number.POSITIVE_INFINITY : BASE_CARD_HEIGHT,
     });
+  const skeletons = contentSized
+    ? {
+      libraries: { columns: nativeColumns.libraries, count: nativeColumns.libraries, cardHeight: NATIVE_SKELETON_HEIGHT },
+      metrics: { columns: nativeColumns.metrics, count: 4, cardHeight: NATIVE_SKELETON_HEIGHT },
+      collections: {
+        columns: nativeColumns.collections,
+        count: nativeColumns.collections * 2,
+        cardHeight: NATIVE_COLLECTION_SKELETON_HEIGHT,
+      },
+    }
+    : {
+      libraries: { ...libraryFrame, count: topGridColumnCount * libraryBaseRows },
+      metrics: { ...metricFrame, count: metricGridColumnCount * metricBaseRows },
+      collections: { ...collectionFrame, count: gridColumnCount * collectionBaseRows },
+    };
 
   const libraryActions = useRef<LibraryActions>({ toggle: () => {}, crop: () => {}, edit: () => {} });
   libraryActions.current = {
@@ -533,9 +559,9 @@ const TargetsSummaryChart: React.FC<Props> = ({
       colours={colours}
       themed={themed}
       reducedMotion={reducedMotion}
-      cardHeight={metricGridLayout.cardHeight}
+      cardHeight={contentSized ? undefined : metricFrame.cardHeight}
       cardScale={metricGridLayout.cardScale}
-      tabletCompact={isTabletLayout}
+      contentSized={contentSized}
     />
   );
 
@@ -543,7 +569,7 @@ const TargetsSummaryChart: React.FC<Props> = ({
     const hidden = count.total - count.shown;
     return (
       <View style={themed.sectionTitleRow}>
-        <Text style={[themed.heading, { marginBottom: 0 }, isTabletLayout && themed.tabletHeading]}>{title}</Text>
+        <Text style={[themed.heading, { marginBottom: 0 }]}>{title}</Text>
         {targeted > 0 && (
           <Text testID={`summary-${title.toLowerCase().replace(/\s+/g, "-")}-targeted`} style={themed.sectionBadge}>
             {targeted.toLocaleString()} targeted
@@ -565,16 +591,14 @@ const TargetsSummaryChart: React.FC<Props> = ({
   };
   const unavailableOrSkeleton = (
     unavailableText: string,
-    layout: { columns: number; cardHeight: number; frameHeight: number },
-    baseRows: number,
-    columns: number,
+    layout: { columns: number; count: number; cardHeight: number; frameHeight?: number },
     testID: string,
   ) => healthyItems.loading
     ? (
       <SummarySkeletonGrid
         themed={themed}
         testID={testID}
-        count={columns * baseRows}
+        count={layout.count}
         columns={layout.columns}
         cardHeight={layout.cardHeight}
         frameHeight={layout.frameHeight}
@@ -591,20 +615,20 @@ const TargetsSummaryChart: React.FC<Props> = ({
 
   const librarySection = (
     <View testID="summary-library-column" style={isWideSummary ? themed.topColumn : themed.column}>
-      <View style={[themed.columnHeader, isTabletLayout && themed.tabletColumnHeader]}>
+      <View style={themed.columnHeader}>
         {sectionTitle("Libraries", counts.libraries, libraries.length)}
       </View>
       {!hasData ? (
-        unavailableOrSkeleton("Library data unavailable.", libraryGridLayout, libraryBaseRows, topGridColumnCount, "summary-library-skeleton")
+        unavailableOrSkeleton("Library data unavailable.", skeletons.libraries, "summary-library-skeleton")
       ) : summary.libraries.length === 0 ? (
         <Text style={themed.detail}>No libraries available.</Text>
       ) : libraryRows.length === 0 ? (
         nothingUnhealthy("All libraries are within target, so they are hidden.")
       ) : (
-        <View testID="summary-library-grid" style={[themed.cardGrid, { height: libraryPlan.gridHeight }]}>
+        <View testID="summary-library-grid" style={[themed.cardGrid, !contentSized && { height: libraryPlan.gridHeight }]}>
           {splitRowsByCounts(libraryRows, libraryPlan.rows).map((row, rowIndex) => (
             <View key={`library-row-${rowIndex}`} testID={`summary-library-row-${rowIndex}`}
-              style={[themed.cardGridRow, { height: libraryPlan.cellHeight }]}>
+              style={[themed.cardGridRow, !contentSized && { height: libraryPlan.cellHeight }]}>
               {row.map((library) => {
                 const handlers = getLibraryHandlers(library.code);
                 const cropLimitReason = getCropLimitReasonFor(selectedMetrics, { library: library.code });
@@ -624,13 +648,10 @@ const TargetsSummaryChart: React.FC<Props> = ({
                     reducedMotion={reducedMotion}
                     width={libraryPlan.cellWidths[rowIndex]}
                     height={libraryPlan.cellHeight}
-                    tabletCompact={isTabletLayout}
+                    contentSized={contentSized}
                   />
                 );
               })}
-              {!libraryPlan.stretch && Array.from({ length: libraryPlan.columns - row.length }, (_, index) => (
-                <View key={`library-spacer-${index}`} style={themed.cardGridSpacer} />
-              ))}
             </View>
           ))}
         </View>
@@ -642,20 +663,20 @@ const TargetsSummaryChart: React.FC<Props> = ({
       testID="summary-collection-column"
       style={themed.column}
     >
-      <View style={[themed.columnHeader, isTabletLayout && themed.tabletColumnHeader]}>
+      <View style={themed.columnHeader}>
         {sectionTitle("Collections", counts.collections, collections.filter((code) => code !== NO_COLLECTIONS).length)}
       </View>
       {!hasData ? (
-        unavailableOrSkeleton("Collection data unavailable.", collectionGridLayout, collectionBaseRows, gridColumnCount, "summary-collection-skeleton")
+        unavailableOrSkeleton("Collection data unavailable.", skeletons.collections, "summary-collection-skeleton")
       ) : summary.collections.length === 0 ? (
         <Text style={themed.detail}>No collection results available.</Text>
       ) : visibleCollectionRows.length === 0 ? (
         nothingUnhealthy("All collections are within target, so they are hidden.")
       ) : (
-        <View testID="summary-collection-grid" style={[themed.cardGrid, { height: collectionGridLayout.frameHeight }]}>
+        <View testID="summary-collection-grid" style={[themed.cardGrid, !contentSized && { height: collectionFrame.frameHeight }]}>
           {gridRows(visibleCollectionRows, collectionGridLayout.columns).map((row, rowIndex) => (
             <View key={`collection-row-${rowIndex}`} testID={`summary-collection-row-${rowIndex}`}
-              style={[themed.cardGridRow, { height: collectionGridLayout.cardHeight }]}>
+              style={[themed.cardGridRow, !contentSized && { height: collectionFrame.cardHeight }]}>
               {row.map((collection) => {
                 const cropLimitReason = getCropLimitReasonFor(
                   selectedMetrics,
@@ -684,14 +705,19 @@ const TargetsSummaryChart: React.FC<Props> = ({
                   colours={colours}
                   themed={themed}
                   reducedMotion={reducedMotion}
-                  cardHeight={collectionGridLayout.cardHeight}
+                  cardHeight={contentSized ? undefined : collectionFrame.cardHeight}
                   cardScale={collectionGridLayout.cardScale}
-                  tabletCompact={isTabletLayout}
+                  contentSized={contentSized}
                 />
                 );
               })}
               {Array.from({ length: collectionGridLayout.columns - row.length }, (_, index) => (
-                <View key={`collection-spacer-${index}`} style={themed.cardGridSpacer} />
+                <View
+                  key={`collection-spacer-${index}`}
+                  style={!contentSized
+                    ? themed.cardGridSpacer
+                    : simplifiedCollectionMode ? themed.nativeDenseCardSpacer : themed.nativeCardSpacer}
+                />
               ))}
             </View>
           ))}
@@ -704,21 +730,24 @@ const TargetsSummaryChart: React.FC<Props> = ({
       testID="summary-metric-column"
       style={isWideSummary ? themed.topColumn : themed.column}
     >
-      <View style={[themed.columnHeader, isTabletLayout && themed.tabletColumnHeader]}>
+      <View style={themed.columnHeader}>
         {sectionTitle("Health Attributes", counts.metrics, allMetricsSelected ? 0 : selectedMetrics.length)}
       </View>
       {!hasData ? (
-        unavailableOrSkeleton("Attribute data unavailable.", metricGridLayout, metricBaseRows, metricGridColumnCount, "summary-metric-skeleton")
+        unavailableOrSkeleton("Attribute data unavailable.", skeletons.metrics, "summary-metric-skeleton")
       ) : metricRows.length === 0 ? (
         nothingUnhealthy("All health attributes are within target, so they are hidden.")
       ) : (
-        <View testID="summary-metric-grid" style={[themed.cardGrid, { height: metricGridLayout.frameHeight }]}>
+        <View testID="summary-metric-grid" style={[themed.cardGrid, !contentSized && { height: metricFrame.frameHeight }]}>
           {gridRows(metricRows, metricGridLayout.columns).map((row, index) => (
             <View key={`metric-row-${index}`} testID={`summary-metric-row-${index}`}
-              style={[themed.cardGridRow, { height: metricGridLayout.cardHeight }]}>
+              style={[themed.cardGridRow, !contentSized && { height: metricFrame.cardHeight }]}>
               {row.map(renderMetricCard)}
               {Array.from({ length: metricGridLayout.columns - row.length }, (_, spacerIndex) => (
-                <View key={`metric-spacer-${spacerIndex}`} style={themed.cardGridSpacer} />
+                <View
+                  key={`metric-spacer-${spacerIndex}`}
+                  style={contentSized ? themed.nativeCardSpacer : themed.cardGridSpacer}
+                />
               ))}
             </View>
           ))}
@@ -806,14 +835,14 @@ const TargetsSummaryChart: React.FC<Props> = ({
             accessibilityRole="button"
             accessibilityState={{ expanded: helpOpen }}
             accessibilityLabel="How targeting and hiding work"
-            style={themed.filterCheckbox}
+            style={[themed.filterCheckbox, contentSized && themed.nativeHelpToggle]}
           >
             <Text style={themed.selectionChipText}>{helpOpen ? "▾" : "▸"} How targeting and hiding work</Text>
           </Pressable>
           {helpOpen && (
             <View testID="summary-help" style={{ gap: 4 }}>
               {HELP_TEXT.map((paragraph) => (
-                <Text key={paragraph} style={[themed.explanation, isTabletLayout && themed.tabletExplanation]}>
+                <Text key={paragraph} style={themed.explanation}>
                   {paragraph}
                 </Text>
               ))}

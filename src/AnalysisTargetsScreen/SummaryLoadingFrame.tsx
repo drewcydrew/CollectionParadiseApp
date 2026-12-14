@@ -80,7 +80,8 @@ type SkeletonProps = {
   count: number;
   columns: number;
   cardHeight: number;
-  frameHeight: number;
+  /** Omitted on native, where the rows alone set the height. */
+  frameHeight?: number;
   testID: string;
 };
 
@@ -97,7 +98,7 @@ export const SummarySkeletonGrid: React.FC<SkeletonProps> = ({
     Array.from({ length: Math.min(columns, count - rowIndex * columns) }),
   );
   return (
-    <View testID={testID} style={[themed.cardGrid, { height: frameHeight }]}>
+    <View testID={testID} style={[themed.cardGrid, frameHeight !== undefined && { height: frameHeight }]}>
       {rows.map((row, rowIndex) => (
         <View key={rowIndex} style={[themed.cardGridRow, { height: cardHeight }]}>
           {row.map((_, index) => <View key={index} testID="summary-skeleton-card" style={themed.skeletonCard} />)}

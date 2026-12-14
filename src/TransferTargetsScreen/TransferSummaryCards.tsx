@@ -61,10 +61,19 @@ const useAnimatedCounts = (counts: TransferTargetsCounts, reducedMotion: boolean
 type CardProps = Common & {
   label: string;
   counts: TransferTargetsCounts;
-  height: number;
+  /** Fixed height of the card; unused when it is sized by its content. */
+  height?: number;
+  /** Native: the card grows with its content instead of filling a fixed height. */
+  contentSized?: boolean;
   /** Largest candidate count among sibling cards; bars are scaled to it so lengths compare raw numbers. */
   maxMatching: number;
 };
+
+const CENTRED = { alignItems: "center" } as const;
+const CENTRED_TEXT = { textAlign: "center" } as const;
+const CENTRED_ROW = { justifyContent: "center" } as const;
+/** Lets "candidates" drop below a long count on a narrow card instead of running past its edge. */
+const WRAPPED = { flexWrap: "wrap", justifyContent: "center", rowGap: 0 } as const;
 
 /** Bar whose length is this card's candidates relative to the biggest card in its section. */
 const QuantityBar: React.FC<{ value: number; max: number; colours: typeof lightColours; thickness: number }> = ({
@@ -95,6 +104,7 @@ export const TransferLibraryCard: React.FC<CardProps> = ({
   label,
   counts,
   height,
+  contentSized = false,
   maxMatching,
   selected,
   dimmed,
@@ -111,19 +121,29 @@ export const TransferLibraryCard: React.FC<CardProps> = ({
   return (
     <View
       testID={`transfer-library-card-${label}`}
-      style={[themed.card, { height }, none && themed.collectionBelowTarget, selected && themed.selected, dimmed && themed.dimmed]}
+      style={[
+        themed.card,
+        contentSized ? themed.nativeCard : { height },
+        none && themed.collectionBelowTarget,
+        selected && themed.selected,
+        contentSized && selected && themed.nativeSelected,
+        dimmed && themed.dimmed,
+      ]}
     >
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
         accessibilityState={{ selected }}
         accessibilityLabel={`${label}: ${fmt(counts.matchingItems)} transfer candidates of ${fmt(counts.totalItems)} items`}
-        style={[themed.cardBody, { gap: 6 }]}
+        style={[contentSized ? themed.nativeCardBody : themed.cardBody, contentSized && CENTRED, { gap: 6 }]}
       >
-        <Text style={{ fontSize: 17, fontWeight: "700", color: colours.text }} numberOfLines={1}>
+        <Text
+          style={[{ fontSize: 17, fontWeight: "700", color: colours.text }, contentSized && CENTRED_TEXT]}
+          numberOfLines={contentSized ? 2 : 1}
+        >
           {label}
         </Text>
-        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+        <View style={[{ flexDirection: "row", alignItems: "baseline", gap: 6 }, contentSized && WRAPPED]}>
           <Text
             style={{ fontSize: 36, lineHeight: 40, fontWeight: "800", color: none ? colours.textSecondary : colours.text, fontVariant: ["tabular-nums"] }}
           >
@@ -137,7 +157,7 @@ export const TransferLibraryCard: React.FC<CardProps> = ({
         <Text style={{ fontSize: 12, color: colours.textSecondary }}>
           from {fmt(shown.totalItems)} items in scope
         </Text>
-        <View style={themed.collectionLegend}>
+        <View style={[themed.collectionLegend, contentSized && CENTRED_ROW]}>
           {CRITERION_ORDER.map((key) => (
             <View key={key} style={themed.collectionLegendItem}>
               <View style={[themed.collectionLegendSwatch, { backgroundColor: criterionColour(colours, key) }]} />
@@ -154,7 +174,7 @@ export const TransferLibraryCard: React.FC<CardProps> = ({
         onCrop={onCreateCrop}
         cropDisabled={createCropDisabled}
         cropDisabledReason={createCropDisabledReason}
-        tabletCompact={false}
+        contentSized={contentSized}
         themed={themed}
       />
     </View>
@@ -166,6 +186,7 @@ export const TransferCollectionCard: React.FC<CardProps> = ({
   label,
   counts,
   height,
+  contentSized = false,
   maxMatching,
   selected,
   dimmed,
@@ -184,9 +205,11 @@ export const TransferCollectionCard: React.FC<CardProps> = ({
       testID={`transfer-collection-card-${label}`}
       style={[
         themed.card,
-        { height, padding: 8 },
+        contentSized ? themed.nativeCard : { height, padding: 8 },
+        contentSized && themed.nativeDenseCard,
         none && themed.collectionBelowTarget,
         selected && themed.selected,
+        contentSized && selected && themed.nativeDenseSelected,
         dimmed && themed.dimmed,
       ]}
     >
@@ -195,12 +218,15 @@ export const TransferCollectionCard: React.FC<CardProps> = ({
         accessibilityRole="button"
         accessibilityState={{ selected }}
         accessibilityLabel={`${label}: ${fmt(counts.matchingItems)} transfer candidates of ${fmt(counts.totalItems)} items`}
-        style={[themed.cardBody, { gap: 4 }]}
+        style={[contentSized ? themed.nativeCardBody : themed.cardBody, contentSized && CENTRED, { gap: 4 }]}
       >
-        <Text style={{ fontSize: 14, fontWeight: "700", color: colours.text }} numberOfLines={1}>
+        <Text
+          style={[{ fontSize: 14, fontWeight: "700", color: colours.text }, contentSized && CENTRED_TEXT]}
+          numberOfLines={contentSized ? 2 : 1}
+        >
           {label}
         </Text>
-        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 4 }}>
+        <View style={[{ flexDirection: "row", alignItems: "baseline", gap: 4 }, contentSized && WRAPPED]}>
           <Text
             style={{ fontSize: 28, lineHeight: 32, fontWeight: "800", color: none ? colours.textSecondary : colours.text, fontVariant: ["tabular-nums"] }}
           >
@@ -221,7 +247,8 @@ export const TransferCollectionCard: React.FC<CardProps> = ({
         onCrop={onCreateCrop}
         cropDisabled={createCropDisabled}
         cropDisabledReason={createCropDisabledReason}
-        tabletCompact
+        tabletCompact={!contentSized}
+        contentSized={contentSized}
         themed={themed}
       />
     </View>

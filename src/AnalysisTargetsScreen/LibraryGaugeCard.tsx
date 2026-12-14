@@ -16,12 +16,11 @@ import {
   HEALTHY_GAUGE_COLOUR,
 } from "./TargetsSummaryGaugeCards";
 import type { GaugeStyles } from "./TargetsSummaryGaugeCards";
-import { getLibraryBodyLayout, getLibraryBodySize } from "./libraryGridPlan";
+import { getLibraryBodyLayout, getLibraryBodySize, getNativeLibraryBodyLayout } from "./libraryGridPlan";
 import type { LibraryBodyLayout } from "./libraryGridPlan";
 import { useAnimatedGaugeValues } from "./useAnimatedGaugeValues";
 
 const METRIC_SEGMENT_ORDER: SummaryChartType[] = ["doa", "dead", "age", "grubby"];
-const COMPACT_DONUT_SIZE = 55;
 
 type LibraryRow = HealthyItemsSummary["libraries"][number];
 
@@ -40,10 +39,12 @@ type Props = {
   onEditMetricValue?: () => void;
   detail?: string;
   reducedMotion: boolean;
-  /** Size of the grid cell the card fills. */
+  /** Width of the grid cell the card fills. */
   width: number;
-  height: number;
-  tabletCompact?: boolean;
+  /** Height of the grid cell; omitted when the card is sized by its content. */
+  height?: number;
+  /** Native: the card grows with its content instead of filling a fixed height. */
+  contentSized?: boolean;
   colours: typeof lightColours;
   themed: GaugeStyles;
 };
@@ -59,8 +60,7 @@ const countText = (row: ItemSummary) =>
 
 type BodyProps = {
   row: LibraryRow;
-  /** Null selects the tablet layout: a small donut with a short text summary beside it. */
-  layout: LibraryBodyLayout | null;
+  layout: LibraryBodyLayout;
   detail?: string;
   reducedMotion: boolean;
   textScale: number;
@@ -98,52 +98,23 @@ const LibraryBody: React.FC<BodyProps> = ({
     const count = animatedValues[index + 2];
     return count > 0 ? [{ metric, count }] : [];
   });
-  const compact = layout === null;
-  const scale = layout?.scale ?? 1;
+  const { scale } = layout;
   const rateText = displayRate === null ? "—" : formatPercent(displayRate);
 
   const donut = (
     <LibraryDonut
-      size={layout?.donutSize ?? COMPACT_DONUT_SIZE}
+      size={layout.donutSize}
       healthyPercent={displayHealthyPercent}
       segments={displaySegments}
       labelSegments={segments}
       totalItems={row.totalItems}
       targetPercent={row.unhealthyTargetPercent}
       rateText={rateText}
-      compact={compact}
       textScale={textScale}
       colours={colours}
       themed={themed}
     />
   );
-
-  if (layout === null) {
-    const compactReviewCount = row.hasData
-      ? `${displayReviewItems.toLocaleString()} unhealthy of ${row.totalItems.toLocaleString()}`
-      : "Review item count unavailable";
-    return (
-      <View style={themed.tabletLibraryGaugeRow}>
-        {donut}
-        <View style={themed.tabletLibraryGaugeDetails}>
-          <Text
-            numberOfLines={2}
-            adjustsFontSizeToFit
-            minimumFontScale={0.75}
-            style={themed.tabletLibraryCount}
-          >
-            {compactReviewCount}
-          </Text>
-          {healthyPercent === null && (
-            <Text numberOfLines={1} style={themed.tabletLibraryDetail}>
-              Healthy percentage unavailable
-            </Text>
-          )}
-          {detail && <Text numberOfLines={1} style={themed.tabletLibraryDetail}>{detail}</Text>}
-        </View>
-      </View>
-    );
-  }
 
   const side = layout.orientation === "side";
   const centred = side ? undefined : "center";
@@ -215,8 +186,8 @@ const LibraryGaugeCard: React.FC<Props> = ({
   detail,
   reducedMotion,
   width,
-  height,
-  tabletCompact = false,
+  height = 0,
+  contentSized = false,
   colours,
   themed,
 }) => {
@@ -227,14 +198,16 @@ const LibraryGaugeCard: React.FC<Props> = ({
   const chip = formatThresholdChip(row);
   const overTarget = row.thresholdStatus === "above";
   const chipColour = overTarget ? colours.warning : HEALTHY_GAUGE_COLOUR;
-  const contentScale = tabletCompact
-    ? Math.min(0.82, height / 150)
+  const contentScale = contentSized
+    ? 1
     : clamp(width / 260, 0.8, 1.15);
   const legendCount = METRIC_SEGMENT_ORDER.filter((metric) => (row.metricFindings[metric] ?? 0) > 0).length;
   const bodySize = measured ?? getLibraryBodySize(width, height);
   const layout = useMemo(
-    () => tabletCompact ? null : getLibraryBodyLayout(bodySize.width, bodySize.height, legendCount),
-    [tabletCompact, bodySize.width, bodySize.height, legendCount],
+    () => contentSized
+      ? getNativeLibraryBodyLayout(width, legendCount)
+      : getLibraryBodyLayout(bodySize.width, bodySize.height, legendCount),
+    [contentSized, width, bodySize.width, bodySize.height, legendCount],
   );
   const handleBodyLayout = (event: LayoutChangeEvent) => {
     const next = {
@@ -279,10 +252,11 @@ const LibraryGaugeCard: React.FC<Props> = ({
   return (
     <View style={[
       themed.card,
-      tabletCompact && themed.tabletGaugeCard,
-      { height },
+      contentSized ? themed.nativeCard : { height },
       focused && themed.focused,
+      contentSized && focused && themed.nativeFocused,
       selected && themed.selected,
+      contentSized && selected && themed.nativeSelected,
       row.thresholdStatus === "below" && themed.collectionBelowTarget,
       overTarget && themed.exceededBackground,
       dimmed && themed.dimmed,
@@ -294,27 +268,20 @@ const LibraryGaugeCard: React.FC<Props> = ({
         accessibilityRole="button"
         accessibilityState={{ selected }}
         accessibilityLabel={`${label}: ${countText(row)}. ${percentage}. ${targetDescription}.${statusDescription}${distributionText} ${selected ? "Selected" : "Not selected"}`}
-        style={themed.cardBody}
+        style={contentSized ? themed.nativeCardBody : themed.cardBody}
       >
-        <View style={[themed.metricCardHeader, { minHeight: 22 * contentScale }]}>
+        <View style={[contentSized ? themed.nativeCardHeader : themed.metricCardHeader, { minHeight: 22 * contentScale }]}>
           <Text
             numberOfLines={1}
             style={[
               themed.label,
-              themed.cardHeaderTitle,
+              contentSized ? themed.nativeHeaderTitle : themed.cardHeaderTitle,
               { fontSize: 14 * contentScale, minHeight: 18 * contentScale, textAlign: "left", alignSelf: "auto" },
             ]}
           >
             {label}
           </Text>
-          {chip !== null && (tabletCompact ? (
-            <Text
-              testID="library-status-glyph"
-              style={[themed.collectionCompactStatus, { color: chipColour }]}
-            >
-              {chip.glyph}
-            </Text>
-          ) : (
+          {chip !== null && (
             <View
               testID="library-status-chip"
               style={[
@@ -327,9 +294,9 @@ const LibraryGaugeCard: React.FC<Props> = ({
             >
               <Text style={[themed.metricStatusChipText, { fontSize: 11 * contentScale }]}>{chip.text}</Text>
             </View>
-          ))}
+          )}
         </View>
-        {!tabletCompact && ruleText !== null && (
+        {ruleText !== null && (
           <Text
             testID="library-metric-rule"
             numberOfLines={2}
@@ -341,29 +308,20 @@ const LibraryGaugeCard: React.FC<Props> = ({
             {ruleText}
           </Text>
         )}
-        {tabletCompact ? (
+        <View
+          style={contentSized ? themed.nativeLibraryBody : themed.libraryBodyArea}
+          onLayout={contentSized ? undefined : handleBodyLayout}
+        >
           <LibraryBody
             row={row}
-            layout={null}
+            layout={layout}
             detail={detail}
             reducedMotion={reducedMotion}
-            textScale={contentScale}
+            textScale={layout.scale}
             colours={colours}
             themed={themed}
           />
-        ) : (
-          <View style={themed.libraryBodyArea} onLayout={handleBodyLayout}>
-            <LibraryBody
-              row={row}
-              layout={layout}
-              detail={detail}
-              reducedMotion={reducedMotion}
-              textScale={layout?.scale ?? 1}
-              colours={colours}
-              themed={themed}
-            />
-          </View>
-        )}
+        </View>
       </Pressable>
       <CardActions
         editLabel={`Edit target for ${label} library`}
@@ -373,7 +331,7 @@ const LibraryGaugeCard: React.FC<Props> = ({
         cropDisabled={createCropDisabled}
         cropDisabledReason={createCropDisabledReason}
         cropHint={cropHint}
-        tabletCompact={tabletCompact}
+        contentSized={contentSized}
         themed={themed}
       />
     </View>

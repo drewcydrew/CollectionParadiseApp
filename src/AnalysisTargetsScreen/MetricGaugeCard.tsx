@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { ViewStyle } from "react-native";
 import CardActions from "./CardActions";
 import { lightColours } from "../styles/colours";
 import type { CollectionGaugeSummary } from "./targetsScoreUtils";
 import { formatMetricRule, formatMetricValueText, formatThresholdChip, getBulletScaleMax } from "./targetsScoreUtils";
+import { getTargetLabelLayout } from "./summaryGridLayout";
 import type { SummaryChartType } from "./targetsSharedData";
 import { HEALTHY_GAUGE_COLOUR, METRIC_COLOUR_KEYS } from "./TargetsSummaryGaugeCards";
 import type { GaugeStyles } from "./TargetsSummaryGaugeCards";
@@ -23,9 +23,11 @@ type Props = {
   cropHint?: string | null;
   onEditMetricValue?: () => void;
   reducedMotion: boolean;
-  cardHeight: number;
+  /** Fixed height of the card; unused when it is sized by its content. */
+  cardHeight?: number;
   cardScale: number;
-  tabletCompact?: boolean;
+  /** Native: the card grows with its content instead of filling a fixed height. */
+  contentSized?: boolean;
   colours: typeof lightColours;
   themed: GaugeStyles;
 };
@@ -45,13 +47,13 @@ const MetricGaugeCard: React.FC<Props> = ({
   reducedMotion,
   cardHeight,
   cardScale,
-  tabletCompact = false,
+  contentSized = false,
   colours,
   themed,
 }) => {
   const [focused, setFocused] = useState(false);
   const targetPercent = row.unhealthyTargetPercent;
-  const contentScale = tabletCompact ? Math.max(0.82, cardScale) : cardScale;
+  const contentScale = contentSized ? 1 : cardScale;
   const animatedValues = useAnimatedGaugeValues(
     [row.reviewItems, row.totalItems, targetPercent ?? 0],
     reducedMotion,
@@ -78,13 +80,9 @@ const MetricGaugeCard: React.FC<Props> = ({
     ? fillPosition - targetPosition
     : 0;
   const formatPercent = (percent: number) => `${Number(percent.toFixed(2))}%`;
-  const targetLabelPlacement: ViewStyle | null = targetPosition === null
-    ? null
-    : targetPosition < 15
-      ? { left: `${targetPosition}%`, alignItems: "flex-start" }
-      : targetPosition > 85
-        ? { right: `${100 - targetPosition}%`, alignItems: "flex-end" }
-        : { left: `${targetPosition}%`, marginLeft: -40 };
+  const targetLabel = getTargetLabelLayout(targetPosition, contentSized);
+  // The labels under the bar share one line, so they only follow the system text size this far.
+  const scaleLabelProps = contentSized ? { maxFontSizeMultiplier: 1.2, numberOfLines: 1 } : {};
   const countDescription = row.hasData
     ? `${row.reviewItems.toLocaleString()} items identified for review across ${row.totalItems.toLocaleString()} total items.`
     : "Item count unavailable.";
@@ -111,22 +109,23 @@ const MetricGaugeCard: React.FC<Props> = ({
   const metricColour = colours[METRIC_COLOUR_KEYS[metric]];
   const cardStyle = [
     themed.card,
-    tabletCompact && themed.tabletGaugeCard,
-    { height: cardHeight },
+    contentSized ? themed.nativeCard : { height: cardHeight },
     focused && themed.focused,
+    contentSized && focused && themed.nativeFocused,
     selected && themed.selected,
+    contentSized && selected && themed.nativeSelected,
     row.thresholdStatus === "above" && themed.exceededBackground,
     dimmed && themed.dimmed,
   ];
   const cardContent = (
     <>
-      <View style={[themed.metricCardHeader, { minHeight: 22 * contentScale }]}>
-        <View style={[themed.metricLabel, themed.cardHeaderTitle, { gap: 6 * contentScale, justifyContent: "flex-start" }]}>
+      <View style={[contentSized ? themed.nativeCardHeader : themed.metricCardHeader, { minHeight: 22 * contentScale }]}>
+        <View style={[themed.metricLabel, contentSized ? themed.nativeHeaderTitle : themed.cardHeaderTitle, { gap: 6 * contentScale, justifyContent: "flex-start" }]}>
           <View style={[
             themed.metricSwatch,
             { backgroundColor: metricColour, width: 10 * contentScale, height: 10 * contentScale },
           ]} testID="metric-gauge-swatch" />
-          <Text style={[
+          <Text {...(contentSized ? { numberOfLines: 1 } : {})} style={[
             themed.label,
             {
               fontSize: 14 * contentScale,
@@ -150,10 +149,7 @@ const MetricGaugeCard: React.FC<Props> = ({
           </View>
         )}
       </View>
-      <View style={[
-        themed.metricBulletContainer,
-        tabletCompact && themed.tabletMetricBulletContainer,
-      ]}>
+      <View style={contentSized ? themed.nativeBody : themed.metricBulletContainer}>
         <Text
           testID="metric-bullet-metric-value"
           style={[themed.metricBulletMetricValue, { fontSize: 12 * contentScale }]}
@@ -221,17 +217,18 @@ const MetricGaugeCard: React.FC<Props> = ({
           importantForAccessibility="no-hide-descendants"
           style={[themed.metricBulletScaleLabels, { height: 14 * contentScale }]}
         >
-          {(targetPosition === null || targetPosition >= 15) && (
-            <Text style={[themed.metricBulletScaleLabel, { fontSize: 9 * contentScale }]}>0%</Text>
+          {targetLabel.showMinimum && (
+            <Text {...scaleLabelProps} style={[themed.metricBulletScaleLabel, { fontSize: 9 * contentScale }]}>0%</Text>
           )}
-          {targetPosition === null || targetPosition <= 85 ? (
-            <Text style={[themed.metricBulletScaleLabel, { fontSize: 9 * contentScale, marginLeft: "auto" }]}>
+          {targetLabel.showMaximum ? (
+            <Text {...scaleLabelProps} style={[themed.metricBulletScaleLabel, { fontSize: 9 * contentScale, marginLeft: "auto" }]}>
               {scaleMax}%
             </Text>
           ) : null}
-          {targetLabelPlacement !== null && displayTargetPercent !== null ? (
-            <View style={[themed.metricBulletTargetLabelWrap, targetLabelPlacement]}>
+          {targetLabel.placement !== null && displayTargetPercent !== null ? (
+            <View style={[themed.metricBulletTargetLabelWrap, contentSized && themed.nativeTargetLabelWrap, targetLabel.placement]}>
               <Text
+                {...scaleLabelProps}
                 testID="metric-bullet-target-label"
                 style={[themed.metricBulletTargetLabel, { fontSize: 10 * contentScale }]}
               >
@@ -260,7 +257,7 @@ const MetricGaugeCard: React.FC<Props> = ({
         accessibilityRole="button"
         accessibilityState={{ selected }}
         accessibilityLabel={accessibilityLabel}
-        style={themed.cardBody}
+        style={contentSized ? themed.nativeCardBody : themed.cardBody}
       >
         {cardContent}
       </Pressable>
@@ -272,7 +269,7 @@ const MetricGaugeCard: React.FC<Props> = ({
         cropDisabled={createCropDisabled}
         cropDisabledReason={createCropDisabledReason}
         cropHint={cropHint}
-        tabletCompact={tabletCompact}
+        contentSized={contentSized}
         themed={themed}
       />
     </View>

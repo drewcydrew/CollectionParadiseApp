@@ -31,12 +31,13 @@ type Props = {
   totalItems: number;
   targetPercent: number | null;
   rateText: string;
-  /** Tablet cells draw a tiny donut with a single-line centre label. */
-  compact: boolean;
   textScale: number;
   colours: typeof lightColours;
   themed: GaugeStyles;
 };
+
+/** The centre label has to stay inside the ring, so it only follows the system text size this far. */
+const MAX_CENTRE_FONT_SCALE = 1.2;
 
 const segmentLabel = (segment: DonutSegment, totalItems: number) =>
   `${segment.count.toLocaleString()} ${LABELS[segment.metric]} items (${totalItems > 0
@@ -51,7 +52,6 @@ const LibraryDonut: React.FC<Props> = ({
   totalItems,
   targetPercent,
   rateText,
-  compact,
   textScale,
   colours,
   themed,
@@ -66,7 +66,7 @@ const LibraryDonut: React.FC<Props> = ({
   const tooltipSegment = Platform.OS === "web" && hoveredMetric !== null
     ? labelled.get(hoveredMetric)
     : undefined;
-  const rateFontSize = compact ? 9 : Math.max(10, Math.min(44, size * 0.17));
+  const rateFontSize = Math.max(10, Math.min(44, size * 0.17));
 
   return (
     <View
@@ -139,15 +139,17 @@ const LibraryDonut: React.FC<Props> = ({
         <Text
           testID="library-gauge-rate"
           numberOfLines={1}
-          adjustsFontSizeToFit={compact}
-          minimumFontScale={0.75}
-          style={[themed.value, compact && themed.tabletGaugeValue, { fontSize: rateFontSize }]}
+          maxFontSizeMultiplier={MAX_CENTRE_FONT_SCALE}
+          style={[themed.value, { fontSize: rateFontSize }]}
         >
           {rateText}
         </Text>
-        {!compact && (
-          <Text style={[themed.libraryGaugeCaption, { fontSize: Math.max(8, rateFontSize * 0.5) }]}>unhealthy</Text>
-        )}
+        <Text
+          maxFontSizeMultiplier={MAX_CENTRE_FONT_SCALE}
+          style={[themed.libraryGaugeCaption, { fontSize: Math.max(8, rateFontSize * 0.5) }]}
+        >
+          unhealthy
+        </Text>
       </View>
       {tooltipSegment && totalItems > 0 && (
         <View

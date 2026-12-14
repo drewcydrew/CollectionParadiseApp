@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useReducedMotion } from "react-native-reanimated";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View, useWindowDimensions } from "react-native";
 import type { LayoutChangeEvent } from "react-native";
 import Panel from "../components/Panel";
 import Button, { IconButton } from "../components/Button";
@@ -11,7 +11,15 @@ import type { TransferTargetsCounts, TransferTargetsResponse } from "../api/tran
 import { createTargetsSummaryStyles } from "../AnalysisTargetsScreen/TargetsSummaryGaugeCards";
 import SummaryLoadingFrame from "../AnalysisTargetsScreen/SummaryLoadingFrame";
 import { formatUpdatedAgo } from "../AnalysisTargetsScreen/summaryFormat";
-import { GRID_GAP, gridRows } from "../AnalysisTargetsScreen/summaryGridLayout";
+import { getNativeLibraryPlan, splitRowsByCounts } from "../AnalysisTargetsScreen/libraryGridPlan";
+import {
+  GRID_GAP,
+  NATIVE_MIN_LIBRARY_CARD_WIDTH,
+  NATIVE_MIN_TRANSFER_COLLECTION_CARD_WIDTH,
+  getNativeContentWidth,
+  getNativeGridColumns,
+  gridRows,
+} from "../AnalysisTargetsScreen/summaryGridLayout";
 import type { TransferTargetsState } from "./useTransferTargetsData";
 import { getTransferSaveLimitReason, useTransferCropSave } from "./useTransferCropSave";
 import type { TransferCropScope, TransferScopePair } from "./useTransferCropSave";
@@ -138,6 +146,9 @@ const TransferSummaryPanel: React.FC<Props> = ({
   const [hideEmpty, setHideEmpty] = useState(false);
   const [libraries, setLibraries] = useState<string[]>([]);
   const [collections, setCollections] = useState<string[]>([]);
+  // Native: the content sets each card's height and the window sets the columns. Web: fixed sizes from a measured width.
+  const contentSized = Platform.OS !== "web";
+  const { width: windowWidth, fontScale } = useWindowDimensions();
   const [width, setWidth] = useState(0);
   const cropSave = useTransferCropSave(params);
   const { data } = state;
@@ -208,15 +219,35 @@ const TransferSummaryPanel: React.FC<Props> = ({
   };
   const columnsFor = (minWidth: number, max = Infinity) =>
     Math.max(1, Math.min(max, Math.floor((width + GRID_GAP) / (minWidth + GRID_GAP))));
-  const libraryColumns = columnsFor(320, 3);
-  const collectionColumns = columnsFor(150);
+  const nativeWidth = getNativeContentWidth(windowWidth);
+  const libraryColumns = contentSized
+    ? getNativeGridColumns(nativeWidth, NATIVE_MIN_LIBRARY_CARD_WIDTH, fontScale)
+    : columnsFor(320, 3);
+  // On native a few collections share the full width instead of leaving empty columns.
+  const collectionColumns = contentSized
+    ? Math.max(1, Math.min(
+      collectionRows.length,
+      getNativeGridColumns(nativeWidth, NATIVE_MIN_TRANSFER_COLLECTION_CARD_WIDTH, fontScale),
+    ))
+    : columnsFor(150);
+  const libraryGrid = contentSized
+    ? splitRowsByCounts(
+      libraryRows,
+      getNativeLibraryPlan(libraryRows.length, libraryColumns, nativeWidth, GRID_GAP).rows,
+    )
+    : gridRows(libraryRows, libraryColumns);
 
   const sectionTitle = (title: string, badge: string) => (
     <View style={themed.sectionTitleRow}>
-      <Text style={themed.heading}>{title}</Text>
+      <Text style={[themed.heading, contentSized && { marginBottom: 0 }]}>{title}</Text>
       <Text style={themed.sectionBadge}>{badge}</Text>
     </View>
   );
+  // Native cards flex directly inside their row: on iPad, a cell that went from flex to a fixed width stayed collapsed.
+  const inCell = (key: string, columns: number, card: React.ReactElement) =>
+    contentSized
+      ? <React.Fragment key={key}>{card}</React.Fragment>
+      : <View key={key} style={cell(columns)}>{card}</View>;
   // Fixed cell widths keep a short last row the same width as the rows above it.
   const cell = (columns: number) => {
     const cellWidth = width > 0 ? Math.floor((width - (columns - 1) * GRID_GAP) / columns) : undefined;
@@ -321,7 +352,7 @@ const TransferSummaryPanel: React.FC<Props> = ({
             onPress={() => setHelpOpen((previous) => !previous)}
             accessibilityRole="button"
             accessibilityState={{ expanded: helpOpen }}
-            style={themed.filterCheckbox}
+            style={[themed.filterCheckbox, contentSized && themed.nativeHelpToggle]}
           >
             <Text style={themed.selectionChipText}>{helpOpen ? "▾" : "▸"} How transfer planning works</Text>
           </Pressable>
@@ -336,7 +367,7 @@ const TransferSummaryPanel: React.FC<Props> = ({
           {!hasData ? (
             <Text style={themed.detail}>{state.loading ? "Loading transfer summary…" : "Transfer data unavailable."}</Text>
           ) : (
-            <View style={themed.columns} onLayout={onLayout}>
+            <View style={themed.columns} onLayout={contentSized ? undefined : onLayout}>
               <View style={themed.column}>
                 <View style={themed.columnHeader}>
                   {sectionTitle("Libraries", `${librariesWithCandidates} of ${data.byLibrary.length} with candidates`)}
@@ -345,17 +376,17 @@ const TransferSummaryPanel: React.FC<Props> = ({
                   <Text style={themed.detail}>{data.byLibrary.length === 0 ? "No items in scope." : "No library has transfer candidates."}</Text>
                 ) : (
                   <View style={themed.cardGrid}>
-                    {gridRows(libraryRows, libraryColumns).map((row, rowIndex) => (
+                    {libraryGrid.map((row, rowIndex) => (
                       <View key={`library-row-${rowIndex}`} style={themed.cardGridRow}>
                         {row.map((library) => {
                           const scope = { libraries: [library.libraryCode], collections };
                           const crop = cardCropState(scope);
-                          return (
-                            <View key={library.libraryCode} style={cell(libraryColumns)}>
+                          return inCell(library.libraryCode, libraryColumns, (
                             <TransferLibraryCard
                               label={library.libraryCode}
                               counts={sumScope(data, scope)}
-                              height={200}
+                              height={contentSized ? undefined : 200}
+                              contentSized={contentSized}
                               maxMatching={libraryMaxMatching}
                               selected={libraries.includes(library.libraryCode)}
                               dimmed={libraries.length > 0 && !libraries.includes(library.libraryCode)}
@@ -367,8 +398,7 @@ const TransferSummaryPanel: React.FC<Props> = ({
                               themed={themed}
                               reducedMotion={reducedMotion}
                             />
-                            </View>
-                          );
+                          ));
                         })}
                       </View>
                     ))}
@@ -389,12 +419,12 @@ const TransferSummaryPanel: React.FC<Props> = ({
                         {row.map((collection) => {
                           const scope = { libraries, collections: [collection.code] };
                           const crop = cardCropState(scope);
-                          return (
-                            <View key={collection.code} style={cell(collectionColumns)}>
+                          return inCell(collection.code, collectionColumns, (
                             <TransferCollectionCard
                               label={collection.code}
                               counts={collection.counts}
-                              height={150}
+                              height={contentSized ? undefined : 150}
+                              contentSized={contentSized}
                               maxMatching={collectionMaxMatching}
                               selected={collections.includes(collection.code)}
                               dimmed={collections.length > 0 && !collections.includes(collection.code)}
@@ -406,9 +436,11 @@ const TransferSummaryPanel: React.FC<Props> = ({
                               themed={themed}
                               reducedMotion={reducedMotion}
                             />
-                            </View>
-                          );
+                          ));
                         })}
+                        {contentSized && Array.from({ length: collectionColumns - row.length }, (_, index) => (
+                          <View key={`collection-spacer-${index}`} style={themed.nativeDenseCardSpacer} />
+                        ))}
                       </View>
                     ))}
                   </View>

@@ -1,5 +1,10 @@
 /** Card chrome around the body: 2px border + 10px padding on each side. */
 export const LIBRARY_CARD_CHROME = 24;
+/** The same for native cards: 2px border + 12px padding. */
+export const NATIVE_CARD_CHROME = 28;
+/** Height the native library donut, stats and legend are arranged for; larger text can still grow the card. */
+export const NATIVE_LIBRARY_BODY_HEIGHT = 132;
+const NATIVE_MIN_SCALE = 0.85;
 const HEADER_ESTIMATE = 44;
 const FOOTER_ESTIMATE = 47;
 
@@ -115,6 +120,12 @@ export const getLibraryBodyLayout = (
   };
 };
 
+/** Native body layout: depends on the card width only, because the card height follows the content. */
+export const getNativeLibraryBodyLayout = (cellWidth: number, legendCount: number): LibraryBodyLayout => {
+  const layout = getLibraryBodyLayout(cellWidth - NATIVE_CARD_CHROME, NATIVE_LIBRARY_BODY_HEIGHT, legendCount);
+  return { ...layout, scale: Math.max(NATIVE_MIN_SCALE, layout.scale), showLegend: legendCount > 0 };
+};
+
 /** Estimated body area of a card cell, used until the real body has been measured. */
 export const getLibraryBodySize = (cellWidth: number, cellHeight: number) => ({
   width: Math.max(1, cellWidth - LIBRARY_CARD_CHROME),
@@ -128,10 +139,6 @@ export type LibraryGridPlan = {
   gridHeight: number;
   /** Width of each card in the matching row. */
   cellWidths: number[];
-  /** Column count of the grid; short rows are padded with spacers unless `stretch` is set. */
-  columns: number;
-  /** When set, the cards in every row share its full width. */
-  stretch: boolean;
 };
 
 type PlanInput = {
@@ -177,7 +184,7 @@ export const getLibraryGridPlan = ({
   maxCellHeight = Number.POSITIVE_INFINITY,
 }: PlanInput): LibraryGridPlan => {
   if (count <= 0) {
-    return { rows: [], cellHeight: 0, gridHeight: 0, cellWidths: [], columns: 1, stretch: true };
+    return { rows: [], cellHeight: 0, gridHeight: 0, cellWidths: [] };
   }
   let best: (LibraryGridPlan & { worst: number; area: number; validity: number }) | null = null;
   for (let rowCount = 1; rowCount <= Math.min(count, MAX_ROWS); rowCount += 1) {
@@ -197,38 +204,28 @@ export const getLibraryGridPlan = ({
         cellHeight,
         gridHeight: rowCount * cellHeight + (rowCount - 1) * gap,
         cellWidths,
-        columns: rows[0],
-        stretch: true,
         worst,
         area,
         validity,
       };
     }
   }
-  const { rows, cellHeight, gridHeight, cellWidths, columns, stretch } = best as LibraryGridPlan;
-  return { rows, cellHeight, gridHeight, cellWidths, columns, stretch };
+  const { rows, cellHeight, gridHeight, cellWidths } = best as LibraryGridPlan;
+  return { rows, cellHeight, gridHeight, cellWidths };
 };
 
-/** Wraps a fixed column grid (used by the compact tablet layout) in the same plan shape. */
-export const planFromColumns = (
+/**
+ * Native rows of at most `columns` cards, as even as possible. The cards in a row share its full width and
+ * take their height from their content, so the plan has no heights.
+ */
+export const getNativeLibraryPlan = (
   count: number,
-  layout: { columns: number; cardHeight: number; frameHeight: number },
+  columns: number,
   frameWidth: number,
   gap: number,
-): LibraryGridPlan => {
-  const rows: number[] = [];
-  for (let remaining = count; remaining > 0; remaining -= layout.columns) {
-    rows.push(Math.min(layout.columns, remaining));
-  }
-  const cellWidth = (frameWidth - (layout.columns - 1) * gap) / layout.columns;
-  return {
-    rows,
-    cellHeight: layout.cardHeight,
-    gridHeight: layout.frameHeight,
-    cellWidths: rows.map(() => cellWidth),
-    columns: layout.columns,
-    stretch: false,
-  };
+): Pick<LibraryGridPlan, "rows" | "cellWidths"> => {
+  const rows = count > 0 ? distribute(count, Math.ceil(count / columns)) : [];
+  return { rows, cellWidths: rows.map((cards) => (frameWidth - (cards - 1) * gap) / cards) };
 };
 
 export const splitRowsByCounts = <T,>(items: T[], counts: number[]): T[][] => {

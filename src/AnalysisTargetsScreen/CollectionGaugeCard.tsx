@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { ViewStyle } from "react-native";
 import CardActions from "./CardActions";
 import { lightColours } from "../styles/colours";
 import type { CollectionGaugeSummary } from "./targetsScoreUtils";
@@ -10,6 +9,7 @@ import {
   getAllowedItems,
   getBulletScaleMax,
 } from "./targetsScoreUtils";
+import { getTargetLabelLayout } from "./summaryGridLayout";
 import type { SummaryChartType } from "./targetsSharedData";
 import { HEALTHY_GAUGE_COLOUR, LABELS, METRIC_COLOUR_KEYS } from "./TargetsSummaryGaugeCards";
 import type { GaugeStyles } from "./TargetsSummaryGaugeCards";
@@ -44,9 +44,11 @@ type Props = {
   simplified: boolean;
   /** Renders one fill colour for the bar and omits the legend and distribution text. */
   totalsOnly?: boolean;
-  tabletCompact?: boolean;
+  /** Native: the short card format, growing with its content instead of filling a fixed height. */
+  contentSized?: boolean;
   reducedMotion: boolean;
-  cardHeight: number;
+  /** Fixed height of the card; unused when it is sized by its content. */
+  cardHeight?: number;
   cardScale: number;
   colours: typeof lightColours;
   themed: GaugeStyles;
@@ -67,7 +69,7 @@ const CollectionGaugeCard: React.FC<Props> = ({
   onEditMetricValue,
   simplified,
   totalsOnly = false,
-  tabletCompact = false,
+  contentSized = false,
   reducedMotion,
   cardHeight,
   cardScale,
@@ -124,25 +126,22 @@ const CollectionGaugeCard: React.FC<Props> = ({
   const allowedDescription = allowedItems === null ? "" : ` Allowed ${allowedItems.toLocaleString()} items.`;
   const accessibilityLabel = `${label}: ${row.reviewItems.toLocaleString()} items identified for review across ${row.totalItems.toLocaleString()} items${collectionRate === null ? "" : ` (${collectionRate.toFixed(1)}%)`}. ${collectionTarget}. ${collectionStatusText(row)}.${allowedDescription}${distributionText} ${selected ? "Selected" : "Not selected"}`;
 
-  const compact = simplified || tabletCompact;
+  const compact = simplified || contentSized;
+  const dense = contentSized && simplified;
   const cardStyle = [
     themed.card,
-    tabletCompact && themed.tabletGaugeCard,
-    { height: cardHeight },
+    contentSized ? themed.nativeCard : { height: cardHeight },
+    dense && themed.nativeDenseCard,
     focused && themed.focused,
+    contentSized && focused && (dense ? themed.nativeDenseFocused : themed.nativeFocused),
     selected && themed.selected,
+    contentSized && selected && (dense ? themed.nativeDenseSelected : themed.nativeSelected),
     row.thresholdStatus === "below" && themed.collectionBelowTarget,
     row.thresholdStatus === "above" && themed.exceededBackground,
     dimmed && themed.dimmed,
   ];
 
-  const targetLabelPlacement: ViewStyle | null = targetPosition === null
-    ? null
-    : targetPosition < 15
-      ? { left: `${targetPosition}%`, alignItems: "flex-start" }
-      : targetPosition > 85
-        ? { right: `${100 - targetPosition}%`, alignItems: "flex-end" }
-        : { left: `${targetPosition}%`, marginLeft: -40 };
+  const targetLabel = getTargetLabelLayout(targetPosition);
 
   const ruleText = (() => {
     if (activeMetric) {
@@ -295,16 +294,16 @@ const CollectionGaugeCard: React.FC<Props> = ({
           importantForAccessibility="no-hide-descendants"
           style={[themed.metricBulletScaleLabels, { height: 14 * cardScale }]}
         >
-          {(targetPosition === null || targetPosition >= 15) && (
+          {targetLabel.showMinimum && (
             <Text style={[themed.metricBulletScaleLabel, { fontSize: 9 * cardScale }]}>0%</Text>
           )}
-          {targetPosition === null || targetPosition <= 85 ? (
+          {targetLabel.showMaximum ? (
             <Text style={[themed.metricBulletScaleLabel, { fontSize: 9 * cardScale, marginLeft: "auto" }]}>
               {scaleMax}%
             </Text>
           ) : null}
-          {targetLabelPlacement !== null && target !== null ? (
-            <View style={[themed.metricBulletTargetLabelWrap, targetLabelPlacement]}>
+          {targetLabel.placement !== null && target !== null ? (
+            <View style={[themed.metricBulletTargetLabelWrap, targetLabel.placement]}>
               <Text testID="collection-gauge-target" style={[themed.metricBulletTargetLabel, { fontSize: 10 * cardScale }]}>
                 {`▲ Target ${formatPercent(target)}`}
               </Text>
@@ -333,7 +332,7 @@ const CollectionGaugeCard: React.FC<Props> = ({
 
   const compactCardContent = (
     <>
-      <View style={[themed.cardHeader, { minHeight: tabletCompact ? 13 : 16 }]}>
+      <View style={[themed.cardHeader, { minHeight: 16 }]}>
         <Text
           numberOfLines={1}
           ellipsizeMode="tail"
@@ -341,7 +340,7 @@ const CollectionGaugeCard: React.FC<Props> = ({
             themed.label,
             themed.cardHeaderTitle,
             themed.collectionCompactLabel,
-            tabletCompact && themed.tabletCollectionCompactLabel,
+            contentSized && (dense ? themed.nativeDenseLabel : themed.nativeCollectionLabel),
           ]}
         >
           {label}
@@ -351,22 +350,22 @@ const CollectionGaugeCard: React.FC<Props> = ({
             testID="collection-compact-status"
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-            style={[themed.collectionCompactStatus, { color: chipColour }]}
+            style={[themed.collectionCompactStatus, contentSized && themed.nativeCollectionStatus, { color: chipColour }]}
           >
             {chip.glyph}
           </Text>
         )}
       </View>
-      <View style={[themed.collectionCompactBody, tabletCompact && themed.tabletCollectionCompactBody]}>
+      <View style={contentSized ? themed.nativeBody : themed.collectionCompactBody}>
         <View style={themed.collectionCompactReadout}>
-          <Text numberOfLines={1} style={[themed.collectionCompactQuantity, tabletCompact && themed.tabletCollectionCompactText]}>
+          <Text numberOfLines={1} style={[themed.collectionCompactQuantity, contentSized && (dense ? themed.nativeDenseText : themed.nativeCollectionText)]}>
             {usable
               ? `${Math.round(reviewItems).toLocaleString()} / ${Math.round(totalItems).toLocaleString()}`
               : "No item scale"}
           </Text>
           <Text
             testID="collection-compact-percent"
-            style={[themed.collectionCompactRate, tabletCompact && themed.tabletCollectionCompactText]}
+            style={[themed.collectionCompactRate, contentSized && (dense ? themed.nativeDenseText : themed.nativeCollectionText)]}
           >
             {rate === null ? "—" : formatPercent(rate)}
           </Text>
@@ -410,7 +409,7 @@ const CollectionGaugeCard: React.FC<Props> = ({
         <Text
           testID="collection-compact-allowed"
           numberOfLines={1}
-          style={[themed.collectionCompactTargetLabel, tabletCompact && themed.tabletCollectionCompactText]}
+          style={[themed.collectionCompactTargetLabel, contentSized && (dense ? themed.nativeDenseText : themed.nativeCollectionDetail)]}
         >
           {allowedItems === null || target === null
             ? "No target"
@@ -429,7 +428,7 @@ const CollectionGaugeCard: React.FC<Props> = ({
         accessibilityRole="button"
         accessibilityState={{ selected }}
         accessibilityLabel={accessibilityLabel}
-        style={[themed.cardBody, compact && themed.collectionCompactPressable]}
+        style={contentSized ? themed.nativeCardBody : [themed.cardBody, compact && themed.collectionCompactPressable]}
       >
         {compact ? compactCardContent : cardContent}
       </Pressable>
@@ -442,7 +441,7 @@ const CollectionGaugeCard: React.FC<Props> = ({
           cropDisabled={createCropDisabled}
           cropDisabledReason={createCropDisabledReason}
           cropHint={cropHint}
-          tabletCompact={tabletCompact}
+          contentSized={contentSized}
           themed={themed}
         />
       )}

@@ -28,6 +28,7 @@ const originalLoad = Module._load;
 let requestHandler;
 let endpoint = "server";
 let viewportWidth = 1200;
+const platform = { OS: "web" };
 const cropTargetOpenRequests = [];
 const cropScopeSummaries = [];
 const saveTargetsMetricValueRequests = [];
@@ -109,7 +110,7 @@ Module._load = function (request, parent, isMain) {
   if (request === "react-native") return {
     ActivityIndicator: element("span"), Pressable: element("button"), Text: element("span"),
     View: element("div"), StyleSheet: { create: (styles) => styles, absoluteFillObject: {} },
-    Platform: { OS: "web" },
+    Platform: platform,
     Modal: ({ visible, children }) => (visible ? React.createElement("section", { "data-testid": "metric-value-modal" }, children) : null),
     TextInput: ({ value, onChangeText, accessibilityLabel, placeholder }) =>
       React.createElement("input", { value, placeholder, "aria-label": accessibilityLabel, onChange: (event) => onChangeText(event.target.value) }),
@@ -414,6 +415,40 @@ test("summary gauge grids wrap responsively on tablet, mobile, and wide desktop"
     [2, 2],
   );
   await act(async () => wideRoot.unmount());
+});
+
+test("native stacks the sections and lets the content set every card height", async () => {
+  platform.OS = "ios";
+  try {
+    for (const [width, metricRows] of [[768, [2, 2]], [1024, [4]], [1366, [4]], [375, [1, 1, 1, 1]]]) {
+      const root = await renderSummary(targetState(healthyData()), width);
+      assert.equal(
+        document.querySelector('[data-testid="summary-top-row"]').getAttribute("data-flex-direction"), "column", `${width}`);
+      assert.deepEqual(
+        [...document.querySelectorAll('[data-testid^="summary-metric-row-"]')]
+          .map((row) => row.querySelectorAll('button[aria-label$="elected"]').length),
+        metricRows, `${width}`);
+      for (const section of ["library", "metric", "collection"]) {
+        const grid = document.querySelector(`[data-testid="summary-${section}-grid"]`);
+        assert.equal(grid.getAttribute("data-height"), null, `${width} ${section} grid`);
+        const rows = [...grid.querySelectorAll(`[data-testid^="summary-${section}-row-"]`)];
+        assert.ok(rows.length > 0);
+        assert.ok(rows.every((row) => row.getAttribute("data-height") === null), `${width} ${section} rows`);
+        const bodies = [...grid.querySelectorAll('button[aria-label$="elected"]')];
+        assert.ok(bodies.length > 0);
+        for (const body of bodies) {
+          // A zero-basis body would shrink below its content and overlap the footer.
+          assert.equal(body.getAttribute("data-flex"), null, `${width} ${section} body`);
+          assert.equal(body.getAttribute("data-flex-basis"), "auto");
+          assert.equal(body.parentElement.getAttribute("data-height"), "auto");
+          assert.match(body.parentElement.textContent, /Edit limits.*Save/);
+        }
+      }
+      await act(async () => root.unmount());
+    }
+  } finally {
+    platform.OS = "web";
+  }
 });
 
 test("the all-attributes editor is compact while the single editor keeps its full size", async () => {

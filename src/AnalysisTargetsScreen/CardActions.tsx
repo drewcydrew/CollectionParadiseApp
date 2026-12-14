@@ -13,7 +13,10 @@ type Props = {
   cropDisabledReason?: string | null;
   /** What the crop will contain; announced as a hint and shown as a web tooltip while the crop is available. */
   cropHint?: string | null;
-  tabletCompact: boolean;
+  /** Icon-only buttons for very small cards. */
+  tabletCompact?: boolean;
+  /** Native cards that grow with their content: labelled buttons with a larger touch area. */
+  contentSized?: boolean;
   themed: GaugeStyles;
 };
 
@@ -26,13 +29,15 @@ const CardActions: React.FC<Props> = ({
   cropDisabled,
   cropDisabledReason,
   cropHint,
-  tabletCompact,
+  tabletCompact = false,
+  contentSized = false,
   themed,
 }) => {
   const hint = cropDisabledReason || cropHint;
   const reasonProps = hint
     ? { accessibilityHint: hint, ...(Platform.OS === "web" ? { title: hint } : {}) }
     : {};
+  const labelledButtonStyle = [themed.metricCardFooterButton, contentSized && themed.nativeFooterButton];
   return (
     <View style={[themed.metricCardFooter, tabletCompact && themed.tabletCardAction]}>
       {tabletCompact ? (
@@ -67,7 +72,7 @@ const CardActions: React.FC<Props> = ({
               size="sm"
               onPress={onEdit}
               accessibilityLabel={editLabel}
-              style={themed.metricCardFooterButton}
+              style={labelledButtonStyle}
             />
           )}
           <Button
@@ -78,7 +83,7 @@ const CardActions: React.FC<Props> = ({
             disabled={cropDisabled}
             accessibilityLabel={cropLabel}
             {...reasonProps}
-            style={themed.metricCardFooterButton}
+            style={labelledButtonStyle}
           />
         </>
       )}

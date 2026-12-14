@@ -18,7 +18,8 @@ const {
 const {
   getLibraryBodyLayout,
   getLibraryGridPlan,
-  planFromColumns,
+  getNativeLibraryBodyLayout,
+  getNativeLibraryPlan,
   splitRowsByCounts,
 } = require("./libraryGridPlan.ts");
 
@@ -119,11 +120,24 @@ test("stacked layouts cap card height and shrink the grid to its content", () =>
   assert.deepEqual([pair.rows, pair.gridHeight], [[1, 1], 2 * 240 + GAP]);
 });
 
-test("a compact tablet grid keeps its fixed columns and pads short rows", () => {
-  const plan = planFromColumns(3, { columns: 2, cardHeight: 136, frameHeight: 280 }, 500, GAP);
-  assert.deepEqual([plan.rows, plan.columns, plan.stretch, plan.gridHeight], [[2, 1], 2, false, 280]);
-  assert.deepEqual(plan.cellWidths, [246, 246]);
+test("native library rows stretch to the full width and stay even", () => {
+  const plan = getNativeLibraryPlan(3, 2, 500, GAP);
+  assert.deepEqual(plan, { rows: [2, 1], cellWidths: [246, 500] });
   assert.deepEqual(splitRowsByCounts(["a", "b", "c"], plan.rows), [["a", "b"], ["c"]]);
+  assert.deepEqual(getNativeLibraryPlan(4, 3, 974, GAP).rows, [2, 2]);
+  assert.deepEqual(getNativeLibraryPlan(1, 3, 974, GAP), { rows: [1], cellWidths: [974] });
+  assert.deepEqual(getNativeLibraryPlan(0, 3, 974, GAP), { rows: [], cellWidths: [] });
+});
+
+test("native library bodies fit the card width with readable text and a legend", () => {
+  for (const width of [270, 300, 319, 355, 718, 974]) {
+    const layout = getNativeLibraryBodyLayout(width, 4);
+    assert.ok(layout.scale >= 0.85, `${width} scale`);
+    assert.ok(layout.showLegend, `${width} legend`);
+    assert.ok(layout.donutSize >= 100, `${width} donut`);
+    assert.equal(layout.orientation, "side");
+    assert.ok(layout.donutSize + layout.gap + layout.textWidth <= width - 28 + 1e-9, `${width} overflows`);
+  }
 });
 
 test("card body layout picks side-by-side for wide bodies and stacked for tall narrow ones", () => {

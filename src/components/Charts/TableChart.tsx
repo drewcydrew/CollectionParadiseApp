@@ -888,8 +888,14 @@ const TableChart: React.FC<TableChartProps> = ({
           </View>
         </TouchableOpacity>
       </Modal>
-      <ScrollView horizontal showsHorizontalScrollIndicator>
-        <ScrollView>
+      {/* Scrolls sideways only. The table takes its full height and the page scrolls it: a vertical ScrollView here
+          captures drags on iOS, so the page cannot be scrolled once the table fills the screen. */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator
+        style={styles.tableScroll}
+      >
+        <View style={styles.table}>
           <View style={styles.row}>
             {hasTitleActions && (
               <View style={[styles.cell, styles.selectCell, { width: SELECT_WIDTH }]}>
@@ -1079,7 +1085,7 @@ const TableChart: React.FC<TableChartProps> = ({
               </View>
             ))}
           </View>
-        </ScrollView>
+        </View>
       </ScrollView>
     </View>
   );
@@ -1087,7 +1093,9 @@ const TableChart: React.FC<TableChartProps> = ({
 
 const createStyles = (colours: any) =>
   StyleSheet.create({
-    container: { flex: 1, width: "100%", padding: 8 },
+    container: { width: "100%", padding: 8 },
+    tableScroll: { flexGrow: 0, flexShrink: 0 },
+    table: { flexGrow: 1 },
     toolbar: {
       flexDirection: "row",
       alignItems: "center",
