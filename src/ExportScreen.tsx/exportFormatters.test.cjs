@@ -197,6 +197,35 @@ test("PDF worksheet escapes titles and includes found and not found boxes", () =
   assert.ok(html.includes("Not found"));
 });
 
+const galleryCrop = {
+  name: "Test crop",
+  books: Array.from({ length: 5 }, (_, i) => ({ ...pdfCrop.books[0], Title: `Book <${i + 1}>` })),
+};
+const galleryOptions = { ...pdfOptions, layout: "gallery", galleryColumns: 3 };
+
+test("PDF gallery lays books out in full rows of the chosen width", () => {
+  const html = formatCropAsPdfHtml(galleryCrop, galleryOptions);
+  const rows = html.match(/<tr>.*<\/tr>/g);
+  assert.equal(rows.length, 2);
+  for (const row of rows) assert.equal(row.match(/<td>/g).length, 3);
+  assert.ok(html.includes("5. Book &lt;5&gt;"));
+  assert.equal(html.match(/ Not found</g).length, 5);
+});
+
+test("PDF gallery honours the include toggles", () => {
+  const html = formatCropAsPdfHtml(galleryCrop, {
+    ...galleryOptions,
+    showCoverImages: false,
+    showNumbers: false,
+    showFoundBox: false,
+    showNotFoundBox: false,
+  });
+  assert.ok(!html.includes("<img"));
+  assert.ok(!html.includes("5. Book"));
+  assert.ok(!html.includes("Found"));
+  assert.ok(!html.includes("Not found"));
+});
+
 test("PDF worksheet omits cover images when disabled", () => {
   assert.ok(formatCropAsPdfHtml(pdfCrop, pdfOptions).includes("<img"));
   assert.ok(!formatCropAsPdfHtml(pdfCrop, { ...pdfOptions, showCoverImages: false }).includes("<img"));

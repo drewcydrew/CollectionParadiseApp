@@ -801,6 +801,10 @@ export function formatCropAsHTML(
 }
 
 export interface PdfExportOptions {
+  /** Defaults to "list". */
+  layout?: "list" | "gallery";
+  /** Books across each page in the gallery layout. Defaults to 4. */
+  galleryColumns?: number;
   showHeaderImage: boolean;
   showTitle: boolean;
   showSubtitle: boolean;
@@ -826,8 +830,8 @@ const escapeHtml = (value: string): string =>
     .replace(/'/g, "&#39;");
 
 /**
- * Builds a printable A4 worksheet listing each active book in the crop, with
- * blank Found / Not found boxes for checking items off. Rendered to PDF by
+ * Builds a printable A4 worksheet of each active book in the crop, as a list or
+ * a cover gallery, with blank Found / Not found boxes for checking items off. Rendered to PDF by
  * expo-print on native, or via the browser print dialog on web.
  */
 export function formatCropAsPdfHtml(crop: Crop, options: PdfExportOptions): string {
@@ -854,7 +858,7 @@ export function formatCropAsPdfHtml(crop: Crop, options: PdfExportOptions): stri
     options.showNotFoundBox ? `<th class="col-check">Not found</th>` : "",
   ].join("");
 
-  const bodyRows = activeBooks.map((book, index) => {
+  const items = activeBooks.map((book, index) => {
     const bookTitle = cleanTitle(book.Title || book.humeLibraryData?.catalog_title || "Untitled");
     const author = book.Author || book.humeLibraryData?.catalog_author;
     const coverUrl = options.showCoverImages ? withCoverImageSize(book.CoverURL, coverSize) : undefined;
@@ -877,20 +881,73 @@ export function formatCropAsPdfHtml(crop: Crop, options: PdfExportOptions): stri
       details.push(`<p class="meta">Only copy: ${escapeHtml(String(formatOnlyCopy(book)))}</p>`);
     }
 
-    const cells = [
-      options.showNumbers ? `<td class="col-num">${index + 1}</td>` : "",
-      options.showCoverImages
-        ? `<td class="col-cover">${coverUrl ? `<img src="${escapeHtml(coverUrl)}" />` : ""}</td>`
-        : "",
-      `<td><p class="book-title">${escapeHtml(bookTitle)}</p>${details.join("")}</td>`,
-      options.includeIsbn
-        ? `<td class="col-isbn">${isbn ? escapeHtml(isbn) : ""}</td>`
-        : "",
-      options.showFoundBox ? `<td class="col-check"><span class="box"></span></td>` : "",
-      options.showNotFoundBox ? `<td class="col-check"><span class="box"></span></td>` : "",
-    ];
-    return `<tr>${cells.join("")}</tr>`;
+    return { number: index + 1, bookTitle, coverUrl, isbn, detailsHtml: details.join("") };
   });
+
+  const buildListTable = (): string => {
+    const bodyRows = items.map(({ number, bookTitle, coverUrl, isbn, detailsHtml }) => {
+      const cells = [
+        options.showNumbers ? `<td class="col-num">${number}</td>` : "",
+        options.showCoverImages
+          ? `<td class="col-cover">${coverUrl ? `<img src="${escapeHtml(coverUrl)}" />` : ""}</td>`
+          : "",
+        `<td><p class="book-title">${escapeHtml(bookTitle)}</p>${detailsHtml}</td>`,
+        options.includeIsbn
+          ? `<td class="col-isbn">${isbn ? escapeHtml(isbn) : ""}</td>`
+          : "",
+        options.showFoundBox ? `<td class="col-check"><span class="box"></span></td>` : "",
+        options.showNotFoundBox ? `<td class="col-check"><span class="box"></span></td>` : "",
+      ];
+      return `<tr>${cells.join("")}</tr>`;
+    });
+
+    return `<table>
+<thead><tr>${headerCells}</tr></thead>
+<tbody>
+${bodyRows.join("\n")}
+</tbody>
+</table>`;
+  };
+
+  // A table rather than CSS grid: print engines only reliably avoid splitting
+  // a book across pages when each gallery row is a table row.
+  const galleryColumns = options.galleryColumns ?? 4;
+  // Roughly a 2:3 cover for the column width on A4, capped so that three
+  // columns still fit three rows per page.
+  const galleryCoverHeightMm = Math.min(60, Math.round((182 / galleryColumns - 6) * 1.5));
+
+  const buildGalleryTable = (): string => {
+    const cards = items.map(({ number, bookTitle, coverUrl, isbn, detailsHtml }) => {
+      const checks = [
+        options.showFoundBox ? `<span class="check"><span class="box"></span> Found</span>` : "",
+        options.showNotFoundBox ? `<span class="check"><span class="box"></span> Not found</span>` : "",
+      ].filter(Boolean).join(" ");
+      const coverHtml = coverUrl
+        ? `<img src="${escapeHtml(coverUrl)}" />`
+        : `<span class="no-cover">No cover</span>`;
+      return [
+        `<td>`,
+        options.showCoverImages ? `<div class="card-cover">${coverHtml}</div>` : "",
+        `<p class="book-title">${options.showNumbers ? `${number}. ` : ""}${escapeHtml(bookTitle)}</p>`,
+        detailsHtml,
+        options.includeIsbn && isbn ? `<p class="meta">ISBN: ${escapeHtml(isbn)}</p>` : "",
+        checks ? `<div class="checks">${checks}</div>` : "",
+        `</td>`,
+      ].join("");
+    });
+
+    const rows: string[] = [];
+    for (let start = 0; start < cards.length; start += galleryColumns) {
+      const rowCards = cards.slice(start, start + galleryColumns);
+      const padding = "<td></td>".repeat(galleryColumns - rowCards.length);
+      rows.push(`<tr>${rowCards.join("")}${padding}</tr>`);
+    }
+    return `<table class="gallery">
+<tbody>
+${rows.join("\n")}
+</tbody>
+</table>`;
+  };
 
   return `<!DOCTYPE html>
 <html>
@@ -917,16 +974,20 @@ tbody tr { height: 36px; page-break-inside: avoid; }
 .author { margin: 1px 0 0; color: #333; }
 .meta { margin: 2px 0 0; color: #666; font-size: 9.5px; }
 .box { display: inline-block; width: 13px; height: 13px; border: 1.5px solid #333; }
+.gallery { table-layout: fixed; }
+.gallery td { border-bottom: 0; padding: 0 3mm 6mm; vertical-align: top; text-align: center; overflow-wrap: break-word; }
+.gallery .card-cover { height: ${galleryCoverHeightMm}mm; line-height: ${galleryCoverHeightMm}mm; margin-bottom: 2mm; }
+.gallery .card-cover img { max-width: 100%; max-height: 100%; vertical-align: bottom; }
+.gallery .no-cover { color: #999; font-size: 10px; }
+.gallery .meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.gallery .checks { margin-top: 2mm; font-size: 9px; }
+.gallery .check { display: inline-block; white-space: nowrap; margin: 0 3px 2px; }
+.gallery .check .box { vertical-align: middle; }
 </style>
 </head>
 <body>
 ${headerHtml}
-<table>
-<thead><tr>${headerCells}</tr></thead>
-<tbody>
-${bodyRows.join("\n")}
-</tbody>
-</table>
+${options.layout === "gallery" ? buildGalleryTable() : buildListTable()}
 </body>
 </html>`;
 }

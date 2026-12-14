@@ -1,7 +1,12 @@
 import React, { useState } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useTheme } from "../context/ThemeContext";
-import { PdfExportPreferences } from "../context/ExportPreferencesContext";
+import {
+  PDF_GALLERY_MAX_COLUMNS,
+  PDF_GALLERY_MIN_COLUMNS,
+  PdfExportPreferences,
+  PdfLayout,
+} from "../context/ExportPreferencesContext";
 import { ExportSortMode } from "../utils/bookHelpers";
 import { IconButton } from "../components/Button";
 import Chip from "../components/Chip";
@@ -19,6 +24,16 @@ const SORT_OPTIONS: Array<{ label: string; value: ExportSortMode }> = [
   { label: "Title Z-A", value: "title-desc" },
   { label: "Author Z-A", value: "author-desc" },
 ];
+
+const LAYOUT_OPTIONS: Array<{ label: string; value: PdfLayout }> = [
+  { label: "List", value: "list" },
+  { label: "Gallery", value: "gallery" },
+];
+
+const COLUMN_OPTIONS = Array.from(
+  { length: PDF_GALLERY_MAX_COLUMNS - PDF_GALLERY_MIN_COLUMNS + 1 },
+  (_, index) => PDF_GALLERY_MIN_COLUMNS + index,
+);
 
 type BooleanPdfKey = {
   [K in keyof PdfExportPreferences]: PdfExportPreferences[K] extends boolean
@@ -60,7 +75,9 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
         <View style={themedStyles.panelTitleContainer}>
           <Text style={themedStyles.panelTitle}>PDF Worksheet</Text>
           <Text style={themedStyles.panelSubtitle}>
-            Printable list of crop items with found / not found boxes
+            {config.layout === "gallery"
+              ? "Printable cover gallery of crop items with found / not found boxes"
+              : "Printable list of crop items with found / not found boxes"}
           </Text>
         </View>
         <IconButton
@@ -88,6 +105,46 @@ const PdfPreview: React.FC<PdfPreviewProps> = ({
               showsVerticalScrollIndicator={true}
               nestedScrollEnabled={true}
             >
+              <View style={themedStyles.configSection}>
+                <Text style={themedStyles.configSectionTitle}>Layout</Text>
+                <View style={themedStyles.chipWrap}>
+                  {LAYOUT_OPTIONS.map((option) => (
+                    <Chip
+                      key={option.value}
+                      label={option.label}
+                      selected={config.layout === option.value}
+                      tone="primary"
+                      size="sm"
+                      accessibilityRole="tab"
+                      onPress={() => onConfigChange({ layout: option.value })}
+                    />
+                  ))}
+                </View>
+              </View>
+
+              {config.layout === "gallery" && (
+                <View style={themedStyles.configSection}>
+                  <Text style={themedStyles.configSectionTitle}>
+                    Books per row
+                  </Text>
+                  <View style={themedStyles.chipWrap}>
+                    {COLUMN_OPTIONS.map((columns) => (
+                      <Chip
+                        key={columns}
+                        label={String(columns)}
+                        selected={config.galleryColumns === columns}
+                        tone="primary"
+                        size="sm"
+                        accessibilityRole="tab"
+                        onPress={() =>
+                          onConfigChange({ galleryColumns: columns })
+                        }
+                      />
+                    ))}
+                  </View>
+                </View>
+              )}
+
               <View style={themedStyles.configSection}>
                 <Text style={themedStyles.configSectionTitle}>Sort order</Text>
                 <View style={themedStyles.chipWrap}>

@@ -140,7 +140,13 @@ export interface CarouselExportPreferences {
   sortMode: ExportSortMode;
 }
 
+export type PdfLayout = "list" | "gallery";
+
 export interface PdfExportPreferences {
+  /** One row per book, or a grid of covers with the details underneath. */
+  layout: PdfLayout;
+  /** Books across each page in the gallery layout. */
+  galleryColumns: number;
   showHeaderImage: boolean;
   showTitle: boolean;
   showSubtitle: boolean;
@@ -182,6 +188,9 @@ interface ExportPreferencesContextType {
 }
 
 const CSV_PREFERENCES_VERSION = 3;
+
+export const PDF_GALLERY_MIN_COLUMNS = 3;
+export const PDF_GALLERY_MAX_COLUMNS = 6;
 
 const createDefaultCsvPreferences = (): CsvExportPreferences => ({
   version: CSV_PREFERENCES_VERSION,
@@ -261,6 +270,8 @@ const defaultState: ExportPreferencesState = {
     sortMode: "original",
   },
   pdf: {
+    layout: "list",
+    galleryColumns: 4,
     showHeaderImage: true,
     showTitle: true,
     showSubtitle: true,
@@ -340,6 +351,13 @@ function mergeStateWithDefaults(incoming: any): ExportPreferencesState {
   merged.carousel.itemWidth = clamp(merged.carousel.itemWidth, 50, 250);
   merged.carousel.itemHeight = clamp(merged.carousel.itemHeight, 75, 380);
   merged.carousel.gap = clamp(merged.carousel.gap, 0, 40);
+
+  merged.pdf.layout = merged.pdf.layout === "gallery" ? "gallery" : "list";
+  merged.pdf.galleryColumns = clamp(
+    Math.round(Number(merged.pdf.galleryColumns)) || defaultState.pdf.galleryColumns,
+    PDF_GALLERY_MIN_COLUMNS,
+    PDF_GALLERY_MAX_COLUMNS,
+  );
 
   return merged;
 }

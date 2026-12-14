@@ -113,6 +113,8 @@ const ExportPreview: React.FC<ExportPreviewProps> = ({
       }),
     };
     return formatCropAsPdfHtml(cropForPdf, {
+      layout: pdfConfig.layout,
+      galleryColumns: pdfConfig.galleryColumns,
       showHeaderImage: pdfConfig.showHeaderImage,
       showTitle: pdfConfig.showTitle,
       showSubtitle: pdfConfig.showSubtitle,
