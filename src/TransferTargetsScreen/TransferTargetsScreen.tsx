@@ -36,7 +36,6 @@ type NavigationProp = CompositeNavigationProp<
 type Props = { navigation: NavigationProp };
 
 const CRITERIA_STORAGE_KEY = "transferTargetsCriteria";
-const INTRO_DISMISSED_KEY = "transferPlannerIntroDismissed";
 
 /** Starting point: once popular (borrowed 15+ times), now quiet for over a year, at least 5 years old. */
 const DEFAULT_CRITERIA: TransferCriteria = {
@@ -202,19 +201,6 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
     (key) => (criteria[key] || CLEARED_CRITERIA[key]) === CLEARED_CRITERIA[key],
   );
 
-  // One-line intro, dismissible and remembered.
-  const [introDismissed, setIntroDismissed] = useState(true);
-  useEffect(() => {
-    AsyncStorage.getItem(INTRO_DISMISSED_KEY)
-      .then((value) => setIntroDismissed(value === "true"))
-      .catch(() => setIntroDismissed(false));
-  }, []);
-  const dismissIntro = () => {
-    setIntroDismissed(true);
-    AsyncStorage.setItem(INTRO_DISMISSED_KEY, "true").catch((error) =>
-      console.warn("[TransferTargets] Could not save intro state:", error));
-  };
-
   const [snapNotice, setSnapNotice] = useState<{ tone: "info" | "warning"; text: string } | null>(null);
   // Which target is being fetched, and which one the sliders currently match.
   const [snapLoading, setSnapLoading] = useState<number | null>(null);
@@ -331,20 +317,6 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
   }, []);
 
   const sections = [
-    ...(introDismissed ? [] : [{
-      key: "intro",
-      render: () => (
-        <View style={themedStyles.intro} accessibilityRole="summary">
-          <Ionicons name="swap-horizontal-outline" size={18} color={colours.primary} />
-          <Text style={themedStyles.introText}>
-            Build a transfer plan: choose where items come from and, if you know it, where they're going.
-            Then set which items qualify and save them as a crop to act on.
-          </Text>
-          <IconButton icon="close" variant="ghost" size="sm" accessibilityLabel="Dismiss transfer planner introduction"
-            onPress={dismissIntro} />
-        </View>
-      ),
-    }]),
     {
       key: "libraryCollectionPanel",
       render: () => (
@@ -531,18 +503,6 @@ const styles = (colours: typeof lightColours) =>
       marginBottom: 8,
     },
     snapNoticeWarning: { color: colours.warning },
-    intro: {
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-      backgroundColor: colours.panelBackground,
-      borderRadius: 8,
-      borderLeftWidth: 4,
-      borderLeftColor: colours.primary,
-      paddingLeft: 12,
-      paddingVertical: 6,
-    },
-    introText: { flex: 1, fontSize: 13, color: colours.text },
   });
 
 export default TransferTargetsScreen;

@@ -81,7 +81,7 @@ const TransferDestinationPanel: React.FC<Props> = ({
     : bypassed
       ? ["Bypassed"]
       : [
-          describeLocations("Not available at", selectedHeld),
+          describeLocations("Not Available at", selectedHeld),
           describeLocations("Never borrowed at", selectedBorrowed),
         ];
   const summary = [...choices, itemsLeftText].filter(Boolean).join(" · ");
@@ -144,10 +144,6 @@ const TransferDestinationPanel: React.FC<Props> = ({
         </>
       }
     >
-      <Text style={themed.hint}>
-        Know where the items are going? Choose that library under Not Available at, so the plan leaves out titles it
-        already holds. Otherwise, skip this step.
-      </Text>
       {bypassed ? (
         <View style={themed.bypassNotice}>
           <Ionicons name="eye-off" size={16} color={colours.warning} />
@@ -166,7 +162,6 @@ const TransferDestinationPanel: React.FC<Props> = ({
 const styles = (colours: typeof lightColours) =>
   StyleSheet.create({
     inputGroup: { marginBottom: 16 },
-    hint: { fontSize: 13, color: colours.textSecondary, marginBottom: 12 },
     error: { fontSize: 13, color: colours.warning },
     count: { fontSize: 16, fontWeight: "500", color: colours.text, textAlign: "center", paddingBottom: 8 },
     bypassNotice: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 12 },

@@ -722,8 +722,8 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
                   if (!hasMin && !hasMax) return "Created: Any time";
                   if (hasMin && hasMax)
                     return `Created: Between ${minVal} and ${maxVal} ${ageUnit}`;
-                  if (hasMin) return `Created: More than ${minVal} ${ageUnit}`;
-                  return `Created: Less than ${maxVal} ${ageUnit}`;
+                  if (hasMin) return `Created: At least ${minVal} ${ageUnit}`;
+                  return `Created: At most ${maxVal} ${ageUnit}`;
                 })();
                 return (
                   <View style={themedStyles.sliderContainer}>
@@ -781,9 +781,9 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
                     } else if (hasMin && hasMax) {
                       return `Borrowed: Between ${minBorrows} and ${maxBorrows} times`;
                     } else if (hasMin) {
-                      return `Borrowed: More than ${minBorrows} times`;
+                      return `Borrowed: At least ${minBorrows} times`;
                     } else {
-                      return `Borrowed: Less than ${maxBorrows} times`;
+                      return `Borrowed: At most ${maxBorrows} times`;
                     }
                   })()}
                   value={minCharges}
@@ -867,8 +867,8 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
                   if (hasMin && hasMax)
                     return `Last active: Between ${minVal} and ${maxVal} ${inactUnit}`;
                   if (hasMin)
-                    return `Last active: More than ${minVal} ${inactUnit}`;
-                  return `Last active: Less than ${maxVal} ${inactUnit}`;
+                    return `Last active: At least ${minVal} ${inactUnit}`;
+                  return `Last active: At most ${maxVal} ${inactUnit}`;
                 })();
                 return (
                   <View style={themedStyles.sliderContainer}>

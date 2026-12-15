@@ -53,7 +53,7 @@ type Pending = {
   criteriaSummary: string;
 };
 
-/** "Not available at" libraries act as the plan's destination. */
+/** "Not Available at" libraries act as the plan's destination. */
 const destinationsOf = (query: ResultsParams): string[] =>
   String(query.excludedLibraries ?? "")
     .split(",")
@@ -117,8 +117,8 @@ export const useTransferCropSave = (params: ResultsParams) => {
     const destinations = destinationsOf(query);
     const destination = destinations.length === 1 ? destinations[0] : null;
     const destinationText = destination
-      ? `not held at ${destination}`
-      : destinations.length > 1 ? `not held at ${destinations.length} libraries` : "";
+      ? `Not Available at ${destination}`
+      : destinations.length > 1 ? `Not Available at ${destinations.length} libraries` : "";
     const criteriaSummary = [options.criteriaSummary, destinationText].filter(Boolean).join(" · ");
     const nameScope = [shortList(collections), libraries.length ? `${destination ? "from" : "at"} ${shortList(libraries)}` : ""]
       .filter(Boolean)
