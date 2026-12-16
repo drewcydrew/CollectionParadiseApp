@@ -106,11 +106,11 @@ test("appends detail columns when requested, leaving the default output unchange
 test("adds a Reason column when a reason is given", () => {
   const csv = buildSearchResultsCsv(
     [{ Title: "Book", Author: "A", humeLibraryData: { item_barcode: "1" } }],
-    { reason: "Weed: Grubby, 21 or more checkouts" },
+    { reason: (item) => `Weed: Grubby, 21 or more checkouts (${item.Title})` },
   );
   assert.equal(
     csv,
-    'Title,Author,Status,Last Activity,Barcode,Reason\r\nBook,A,Available,,1,"Weed: Grubby, 21 or more checkouts"\r\n',
+    'Title,Author,Status,Last Activity,Barcode,Reason\r\nBook,A,Available,,1,"Weed: Grubby, 21 or more checkouts (Book)"\r\n',
   );
 });
 
@@ -137,6 +137,10 @@ test("summaries list every weeding filter with a range", () => {
   assert.equal(
     buildSummary({ mode: "weeding", weedingFilters, statusType: ["available"] }),
     "Grubby ≥20 checkouts + Too Old 60–120 mo — Available",
+  );
+  assert.equal(
+    buildSummary({ mode: "weeding", weedingFilters, weedingMatch: "any", statusType: ["available"] }),
+    "Grubby ≥20 checkouts or Too Old 60–120 mo — Available",
   );
   // One filter reads the same in the current and the single-filter format
   assert.equal(

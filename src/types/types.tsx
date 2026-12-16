@@ -2,6 +2,7 @@ import { SearchParams } from "../context/SavedCrops";
 import { FindStatusType } from "../api";
 import { NavigatorScreenParams } from "@react-navigation/native";
 import type { ResultsByTargetParams, ResultsParams } from "../api/results";
+import type { WeedingAnyQuery } from "../api/weedingSearch";
 import type { HealthReason } from "./healthReason";
 export { HEALTH_REASON_LABELS, HEALTH_REASON_ORDER } from "./healthReason";
 export type { HealthReason } from "./healthReason";
@@ -87,13 +88,10 @@ interface CropCultivationBase {
   lastRefreshResult?: CropRefreshResult;
 }
 
-/** Search-based crops (CultivateScreen). `kind` is absent on crops saved before target crops existed. */
-export interface SearchCropCultivation extends CropCultivationBase {
-  kind?: undefined;
+/** How a search-based crop's books were loaded, then filtered in the preview. */
+interface SearchCropBase extends CropCultivationBase {
   mode: "weeding" | "find" | "transfer";
-  /** Exact request parameters sent to the results API when the crop was created. */
-  query: ResultsParams;
-  /** "aggregated" = top-N title rows (query.top / query.verbose); "lite" = full preview + barcode hydration. */
+  /** "aggregated" = top-N title rows (top / verbose in the request); "lite" = full preview + barcode hydration. */
   fetchMode: "lite" | "aggregated";
   /** Client-side filters the user had applied to the preview before saving. */
   clientFilters: {
@@ -104,6 +102,24 @@ export interface SearchCropCultivation extends CropCultivationBase {
   };
 }
 
+/** Search-based crops (CultivateScreen). `kind` is absent on crops saved before target crops existed. */
+export interface SearchCropCultivation extends SearchCropBase {
+  kind?: undefined;
+  /** Exact request parameters sent to the results API when the crop was created. */
+  query: ResultsParams;
+}
+
+/**
+ * Crops from a search that matched any of the weeding filters. There is no `query`, so app
+ * versions that predate this kind offer no refresh. They would otherwise require every
+ * filter and remove most of the books.
+ */
+export interface AnySearchCropCultivation extends SearchCropBase {
+  kind: "weeding-any";
+  /** Exact request parameters sent to /weeding-search when the crop was created. */
+  anyQuery: WeedingAnyQuery;
+}
+
 /** Crops created from TargetsSummaryChart (AnalysisTargetsScreen) via /results-by-target. */
 export interface TargetCropCultivation extends CropCultivationBase {
   kind: "target";
@@ -111,7 +127,10 @@ export interface TargetCropCultivation extends CropCultivationBase {
   targetQuery: ResultsByTargetParams;
 }
 
-export type CropCultivation = SearchCropCultivation | TargetCropCultivation;
+export type CropCultivation =
+  | SearchCropCultivation
+  | AnySearchCropCultivation
+  | TargetCropCultivation;
 
 /**
  * Crop Type
@@ -957,6 +976,8 @@ export interface SavedCultivation {
    * saves made before filters could be combined have just those.
    */
   weedingFilters?: { type: WeedType; min: string; max: string }[];
+  /** "any" when items need to match only one of the filters. Absent means all. */
+  weedingMatch?: "any";
 
   // Item statuses (any mode)
   statusType?: FindStatusType | FindStatusType[];

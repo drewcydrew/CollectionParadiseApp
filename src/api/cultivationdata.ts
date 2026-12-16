@@ -75,6 +75,7 @@ const buildFilterParams = (c: SavedCultivation): object => {
     return {
       ...buildSingleFilterParams(c),
       ...(c.weedingFilters && { weedingFilters: c.weedingFilters }),
+      ...(c.weedingMatch && { weedingMatch: c.weedingMatch }),
       ...(c.statusType && { statusType: c.statusType }),
     };
   }
@@ -174,6 +175,7 @@ export const mapDatabaseCultivationToSavedCultivation = (
     createdYears: filterParams.createdYears, // backward-compat with old saves
     maxWeedingCreatedYears: filterParams.maxWeedingCreatedYears, // backward-compat with old saves
     weedingFilters: filterParams.weedingFilters,
+    weedingMatch: filterParams.weedingMatch,
     // Item statuses (any mode)
     statusType: filterParams.statusType,
     // Find params

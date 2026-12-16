@@ -11,10 +11,13 @@ require.extensions[".ts"] = (module, filename) => {
 const {
   DEFAULT_WEEDING_FILTERS,
   addFilter,
+  canMatchAll,
   fromSavedCultivation,
   getAddBlockedReason,
+  isAnySearch,
   isFiltering,
   removeFilter,
+  toFiltersParam,
   toRangeParams,
   toSavedFields,
   updateFilter,
@@ -23,22 +26,49 @@ const {
 const f = (type, min = "0", max = "") => ({ type, min, max });
 
 test("filters are added in order, once each, and removed with their range", () => {
-  let filters = addFilter(DEFAULT_WEEDING_FILTERS, "tooold");
-  filters = addFilter(filters, "tooold");
+  let filters = addFilter(DEFAULT_WEEDING_FILTERS, "tooold", "all");
+  filters = addFilter(filters, "tooold", "all");
   filters = updateFilter(filters, "tooold", { min: "60" });
   filters = updateFilter(filters, "tooold", { max: "120" });
   assert.deepEqual(filters, [f("grubby"), f("tooold", "60", "120")]);
-  assert.deepEqual(addFilter(removeFilter(filters, "tooold"), "tooold"), [f("grubby"), f("tooold")]);
+  assert.deepEqual(addFilter(removeFilter(filters, "tooold"), "tooold", "all"), [f("grubby"), f("tooold")]);
   assert.deepEqual(removeFilter([f("grubby")], "grubby"), []);
 });
 
-test("Dead on Arrival combines with Dead but not with Grubby or Age", () => {
-  assert.equal(getAddBlockedReason([f("doa")], "grubby"), "Covered by Dead on Arrival");
-  assert.equal(getAddBlockedReason([f("doa")], "tooold"), "Covered by Dead on Arrival");
-  assert.equal(getAddBlockedReason([f("doa")], "dead"), null);
-  assert.equal(getAddBlockedReason([f("dead")], "doa"), null);
-  assert.equal(getAddBlockedReason([f("grubby"), f("tooold")], "doa"), "Remove Grubby and Age first");
-  assert.deepEqual(addFilter([f("doa")], "grubby"), [f("doa")]);
+test("Dead on Arrival combines with Grubby and Age only when matching any", () => {
+  const covered = "Covered by Dead on Arrival, unless you match any";
+  assert.equal(getAddBlockedReason([f("doa")], "grubby", "all"), covered);
+  assert.equal(getAddBlockedReason([f("doa")], "tooold", "all"), covered);
+  assert.equal(getAddBlockedReason([f("doa")], "dead", "all"), null);
+  assert.equal(getAddBlockedReason([f("dead")], "doa", "all"), null);
+  assert.equal(
+    getAddBlockedReason([f("grubby"), f("tooold")], "doa", "all"),
+    "Remove Grubby and Age first, or match any",
+  );
+  assert.deepEqual(addFilter([f("doa")], "grubby", "all"), [f("doa")]);
+
+  assert.deepEqual(addFilter([f("doa")], "grubby", "any"), [f("doa"), f("grubby")]);
+  assert.equal(getAddBlockedReason([f("doa")], "doa", "any"), "Already added");
+  assert.equal(canMatchAll([f("doa"), f("grubby")]), false);
+  assert.equal(canMatchAll([f("doa"), f("dead")]), true);
+  assert.equal(canMatchAll([f("grubby"), f("tooold")]), true);
+});
+
+test("matching any needs two filters that narrow the results", () => {
+  const grubby = f("grubby", "20");
+  assert.equal(isAnySearch([grubby, f("tooold", "60")], "any"), true);
+  assert.equal(isAnySearch([grubby, f("tooold", "60")], "all"), false);
+  assert.equal(isAnySearch([grubby, f("tooold")], "any"), false);
+  assert.equal(isAnySearch([grubby, f("doa")], "any"), true);
+  assert.equal(isAnySearch([], "any"), false);
+});
+
+test("the filters parameter lists only filters that narrow the results", () => {
+  assert.equal(
+    toFiltersParam([f("grubby", "20"), f("dead"), f("tooold", "60", "120"), f("doa")]),
+    "grubby:20:,tooold:60:120,doa::",
+  );
+  assert.equal(toFiltersParam([f("grubby", "0", "0")]), "grubby::0");
 });
 
 test("range params combine every filter and leave out unset bounds", () => {
@@ -67,6 +97,7 @@ test("single-filter weeding saves load, including their legacy field names", () 
   const load = (fields) => fromSavedCultivation({ mode: "weeding", ...fields });
   assert.deepEqual(load({ filterType: "grubby", threshold: "12", maxThreshold: "" }), {
     filters: [f("grubby", "12")],
+    match: "all",
   });
   assert.deepEqual(
     load({ filterType: "dead", inactiveMonths: "6", maxWeedingInactiveMonths: "24" }).filters,
@@ -95,33 +126,44 @@ test("Transfers saves become the sliders that have a range, plus their statuses"
     }),
     {
       filters: [f("grubby", "5"), f("tooold", "0", "36"), f("dead", "12")],
+      match: "all",
       statuses: ["available"],
     },
   );
   assert.deepEqual(fromSavedCultivation({ mode: "transfer", statusType: "lost" }), {
     filters: DEFAULT_WEEDING_FILTERS,
+    match: "all",
   });
 });
 
 test("Status saves become statuses plus a Dead slider", () => {
   assert.deepEqual(
     fromSavedCultivation({ mode: "find", statusType: ["missing", "lost"], inactiveWeeks: "4" }),
-    { filters: [f("dead", "4")], statuses: ["missing", "lost"] },
+    { filters: [f("dead", "4")], match: "all", statuses: ["missing", "lost"] },
   );
   assert.deepEqual(fromSavedCultivation({ mode: "find" }), {
     filters: [f("dead")],
+    match: "all",
     statuses: ["missing"],
   });
 });
 
 test("combined filters survive saving and loading", () => {
   const filters = [f("grubby", "20"), f("tooold", "60", "120")];
-  const saved = toSavedFields(filters, ["available"]);
-  assert.deepEqual(fromSavedCultivation(saved), { filters, statuses: ["available"] });
+  const saved = toSavedFields(filters, "all", ["available"]);
+  assert.deepEqual(fromSavedCultivation(saved), { filters, match: "all", statuses: ["available"] });
+  assert.equal("weedingMatch" in saved, false);
   // Older app versions read the first filter.
   assert.equal(saved.filterType, "grubby");
   assert.equal(saved.threshold, "20");
-  assert.deepEqual(fromSavedCultivation(toSavedFields([], [])), { filters: [] });
+  assert.deepEqual(fromSavedCultivation(toSavedFields([], "all", [])), { filters: [], match: "all" });
+});
+
+test("matching any survives saving, with combinations only it allows", () => {
+  const filters = [f("grubby", "20"), f("doa", "12")];
+  const saved = toSavedFields(filters, "any", []);
+  assert.equal(saved.weedingMatch, "any");
+  assert.deepEqual(fromSavedCultivation(saved), { filters, match: "any" });
 });
 
 test("invalid saved combinations are dropped", () => {

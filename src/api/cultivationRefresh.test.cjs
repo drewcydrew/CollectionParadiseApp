@@ -247,6 +247,55 @@ test("runCultivationRefresh honours preserveUserEdits", async () => {
   }
 });
 
+test("crops from a match-any search refresh with that search", async () => {
+  const requests = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    requests.push(new URL(url));
+    const items = [{ item_barcode: "A", catalog_title: "Title A", item_status: "IN", matched: ["grubby"] }];
+    return {
+      ok: true,
+      status: 200,
+      json: async () =>
+        String(url).includes("top-items")
+          ? { availableItems: { items } }
+          : { totalItems: 1, isLimited: false, items },
+    };
+  };
+  const cultivation = {
+    version: 1,
+    mode: "weeding",
+    kind: "weeding-any",
+    anyQuery: { filters: "grubby:20:,tooold:60:", status: ["available"] },
+    fetchMode: "lite",
+    clientFilters: { hiddenStatuses: [], copyFilters: [] },
+    fetchCheckoutHistory: false,
+    summary: "",
+    createdAt: NOW,
+    lastRefreshedAt: NOW,
+  };
+
+  try {
+    const { result } = await runCultivationRefresh("http://x", cultivation, () => [book("A"), book("B")]);
+    assert.deepEqual(result, { added: 0, removed: 1, kept: 1, total: 1 });
+    assert.equal(requests[0].pathname, "/weeding-search/results");
+    assert.equal(requests[0].searchParams.get("match"), "any");
+    assert.equal(requests[0].searchParams.get("filters"), "grubby:20:,tooold:60:");
+    assert.equal(requests[0].searchParams.get("status"), "available");
+
+    requests.length = 0;
+    await runCultivationRefresh(
+      "http://x",
+      { ...cultivation, fetchMode: "aggregated", anyQuery: { ...cultivation.anyQuery, top: 10, verbose: false } },
+      () => [],
+    );
+    assert.equal(requests[0].pathname, "/weeding-search/top-items");
+    assert.equal(requests[0].searchParams.get("top"), "10");
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test("describeRefreshChange returns null when the book count is unchanged", () => {
   assert.equal(
     describeRefreshChange({ added: 0, removed: 0, kept: 5, total: 5 }),

@@ -10,8 +10,15 @@ import {
 } from "react-native";
 import SearchResults from "./SearchResults";
 import { fetchItemsCount } from "../api/libraryCollectionStats";
+import { fetchWeedingAnyCount } from "../api/weedingSearch";
 import { FindStatusType } from "../api/find";
-import { toRangeParams, WeedingFilter } from "./weedingFilters";
+import {
+  isAnySearch,
+  toFiltersParam,
+  toRangeParams,
+  WeedingFilter,
+  WeedingMatch,
+} from "./weedingFilters";
 import { describeWeedingFilters } from "./cultivateUtils";
 import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
@@ -43,6 +50,7 @@ interface ResultsPanelProps {
   collectionCode: string | string[]; // Updated to support arrays
   /** Weeding filters to apply; empty when bypassed. */
   filters: WeedingFilter[];
+  match: WeedingMatch;
   statusType?: FindStatusType[];
   author?: string;
   title?: string;
@@ -69,6 +77,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
     libraryCode,
     collectionCode,
     filters,
+    match,
     statusType,
     author,
     title,
@@ -120,6 +129,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
         libraryCode,
         collectionCode,
         filters,
+        match,
         statusType,
         author,
         title,
@@ -141,6 +151,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
         libraryCode,
         collectionCode,
         filters,
+        match,
         statusType,
         author,
         title,
@@ -198,6 +209,26 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
           ).filter((code) => code && code !== "ALL");
           const processedCollectionCode =
             collectionCodes.length > 0 ? collectionCodes : undefined;
+
+          if (isAnySearch(filters, match)) {
+            const total = await fetchWeedingAnyCount(serverlessUrl, {
+              filters: toFiltersParam(filters),
+              libraryCode,
+              collectionCode,
+              excludedLibraries: excludedLibraryValues,
+              excludedPreviousLibraries: excludedPreviousLibraryValues,
+              author,
+              title,
+              subject,
+              bisac,
+              geography,
+              dei,
+              itemType: itemTypeCodes,
+              status: statusType,
+            });
+            if (isCurrent) setCount(total);
+            return;
+          }
 
           const splitCodes = (value?: string) =>
             (value ?? "").split(",").filter((code) => code.trim() !== "");
@@ -354,6 +385,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
                 libraryCode={libraryCode}
                 collectionCode={collectionCode}
                 filters={filters}
+                match={match}
                 statusType={statusType}
                 author={author}
                 title={title}
@@ -391,7 +423,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
                     <View style={themedStyles.countTextContainer}>
                       <Text style={themedStyles.countText}>
                         {count} {count === 1 ? "result" : "results"} found (
-                        {describeWeedingFilters(filters) || "no filters"})
+                        {describeWeedingFilters(filters, match) || "no filters"})
                       </Text>
                       {selectedCopyCounts.length > 0 && (
                         <Text style={themedStyles.countText}>
@@ -406,6 +438,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
                         libraryCode={libraryCode}
                         collectionCode={collectionCode}
                         filters={filters}
+                        match={match}
                         statusType={statusType}
                         author={author}
                         title={title}

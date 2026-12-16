@@ -6,7 +6,13 @@ import {
   formatPreviouslyAt,
 } from "../utils/bookExportFields";
 import { stripLeadingCallNumberText } from "../utils/callNumber";
-import { getNamedFilters, getWeedingFilters, WeedingFilter } from "./weedingFilters";
+import {
+  getNamedFilters,
+  getWeedingFilters,
+  MATCH_JOINERS,
+  WeedingFilter,
+  WeedingMatch,
+} from "./weedingFilters";
 
 export const getStatusInfo = (item: Book) => {
   const status = item.humeLibraryData?.item_status?.toLowerCase();
@@ -83,8 +89,8 @@ const toIsoDate = (dateString?: string): string => {
 export interface SearchResultsCsvOptions {
   /** Appends library and bibliographic detail columns. Requires hydrated items. */
   includeDetails?: boolean;
-  /** Appends a "Reason" column with this text on every row, matching the item export. */
-  reason?: string;
+  /** Appends a "Reason" column with this text for each item, matching the item export. */
+  reason?: (item: Book) => string;
 }
 
 const DETAIL_COLUMNS: { header: string; value: (item: Book) => string }[] = [
@@ -127,7 +133,7 @@ export function buildSearchResultsCsv(
     "Last Activity",
     "Barcode",
     ...detailColumns.map((column) => column.header),
-    ...(reason !== undefined ? ["Reason"] : []),
+    ...(reason ? ["Reason"] : []),
   ];
   const rows = sorted.map((item) =>
     [
@@ -137,7 +143,7 @@ export function buildSearchResultsCsv(
       toIsoDate(item.humeLibraryData?.item_last_activity_date),
       item.humeLibraryData?.item_barcode ?? "",
       ...detailColumns.map((column) => column.value(item)),
-      ...(reason !== undefined ? [reason] : []),
+      ...(reason ? [reason(item)] : []),
     ].map(escapeCsvField).join(","),
   );
 
@@ -285,9 +291,13 @@ const WEEDING_SUMMARY: Record<WeedType, { label: string; unit: string }> = {
 const describeWeedingRange = ({ type, min, max }: WeedingFilter) =>
   formatRange(min, max, WEEDING_SUMMARY[type].unit);
 
-/** e.g. "Grubby ≥20 checkouts + Too Old ≥60 mo"; empty with no filters. */
+/**
+ * e.g. "Grubby ≥20 checkouts + Too Old ≥60 mo", or with "or" between them when matching
+ * any. Empty with no filters.
+ */
 export const describeWeedingFilters = (
   filters: readonly WeedingFilter[],
+  match: WeedingMatch,
 ): string =>
   getNamedFilters(filters)
     .map((filter) =>
@@ -295,7 +305,7 @@ export const describeWeedingFilters = (
         .filter(Boolean)
         .join(" "),
     )
-    .join(" + ");
+    .join(MATCH_JOINERS[match]);
 
 export function buildSummary(c: SavedCultivation): string {
   const parts: string[] = [];
@@ -309,7 +319,9 @@ export function buildSummary(c: SavedCultivation): string {
       const range = describeWeedingRange(filters[0]);
       if (range) parts.push(range);
     } else {
-      if (filters.length > 1) parts.push(describeWeedingFilters(filters));
+      if (filters.length > 1) {
+        parts.push(describeWeedingFilters(filters, c.weedingMatch ?? "all"));
+      }
       if (statusText) parts.push(statusText);
     }
   } else if (c.mode === "find") {

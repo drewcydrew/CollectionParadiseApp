@@ -39,6 +39,7 @@ import {
   toSavedFields,
   updateFilter,
   WeedingFilter,
+  WeedingMatch,
 } from "./weedingFilters";
 import { FindStatusType } from "../api/find";
 
@@ -246,6 +247,7 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
   const [filters, setFilters] = useState<WeedingFilter[]>(
     DEFAULT_WEEDING_FILTERS,
   );
+  const [match, setMatch] = useState<WeedingMatch>("all");
 
   // Add search form state
   const [author, setAuthor] = useState(analyzeDefaults?.author || "");
@@ -459,6 +461,7 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
 
   const handleFilterClear = () => {
     setFilters(DEFAULT_WEEDING_FILTERS);
+    setMatch("all");
     setIsFiltersBypassed(false);
     setSearchPanelAutoCollapseVersion((prev) => prev + 1);
   };
@@ -468,9 +471,10 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
   const applyCultivation = (
     cultivation: Parameters<typeof fromSavedCultivation>[0],
   ) => {
-    const { filters: savedFilters, statuses } =
+    const { filters: savedFilters, match: savedMatch, statuses } =
       fromSavedCultivation(cultivation);
     setFilters(savedFilters);
+    setMatch(savedMatch);
     if (statuses) setPanelStatusCodes(statuses);
   };
 
@@ -515,6 +519,7 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
   // Reset search criteria (local implementation)
   const handleResetSearch = () => {
     setFilters(DEFAULT_WEEDING_FILTERS);
+    setMatch("all");
     patchAnalyzeDefaults({
       notAvailableAt: [],
       neverBorrowedAt: [],
@@ -626,15 +631,15 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
   // author, title and subject are not part of a cultivation.
   const handleSaveCultivation = useCallback(
     (name: string): Promise<void> =>
-      saveCultivation({ name, ...toSavedFields(filters, panelStatusCodes) }),
-    [filters, panelStatusCodes, saveCultivation],
+      saveCultivation({ name, ...toSavedFields(filters, match, panelStatusCodes) }),
+    [filters, match, panelStatusCodes, saveCultivation],
   );
 
   const cultivationSummary = buildSummary({
     id: "",
     name: "",
     savedAt: "",
-    ...toSavedFields(filters, panelStatusCodes),
+    ...toSavedFields(filters, match, panelStatusCodes),
   });
 
   // Data for FlatList - updated to handle arrays
@@ -713,10 +718,12 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
               handlePanelExpandedChange("filter", expanded)
             }
             filters={filters}
+            match={match}
+            onMatchChange={setMatch}
             // Dragging a whole range changes min and max in one go, so these build on the
             // latest value
             onAddFilter={(type: WeedType) =>
-              setFilters((previous) => addFilter(previous, type))
+              setFilters((previous) => addFilter(previous, type, match))
             }
             onRemoveFilter={(type: WeedType) =>
               setFilters((previous) => removeFilter(previous, type))
@@ -764,6 +771,7 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
             libraryCode={effectiveLibraryCode}
             collectionCode={effectiveCollectionCode}
             filters={isFiltersBypassed ? NO_FILTERS : filters}
+            match={match}
             statusType={effectiveStatuses}
             author={effectiveAuthor}
             title={effectiveTitle}

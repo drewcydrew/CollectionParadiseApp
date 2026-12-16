@@ -12,6 +12,15 @@ export interface WeedingFilter {
   max: string;
 }
 
+/** Whether an item must pass every filter (AND) or at least one of them (OR). */
+export type WeedingMatch = "all" | "any";
+
+/** Joins filter names in summaries and crop names. */
+export const MATCH_JOINERS: Record<WeedingMatch, string> = {
+  all: " + ",
+  any: " or ",
+};
+
 /** Order of the options in "Add filter". */
 export const WEED_TYPES: WeedType[] = ["grubby", "dead", "tooold", "doa"];
 
@@ -44,23 +53,32 @@ const hasType = (filters: readonly WeedingFilter[], type: WeedType): boolean =>
   filters.some((filter) => filter.type === type);
 
 /**
- * Why a type can't be added now, or null when it can. Dead on Arrival already limits
- * both checkouts and age, so it can't be combined with Grubby or Age.
+ * Dead on Arrival already limits both checkouts and age, so an item can't be asked to
+ * match it as well as Grubby or Age.
  */
+export const canMatchAll = (filters: readonly WeedingFilter[]): boolean =>
+  !hasType(filters, "doa") ||
+  !(hasType(filters, "grubby") || hasType(filters, "tooold"));
+
+/** Why a type can't be added now, or null when it can. */
 export const getAddBlockedReason = (
   filters: readonly WeedingFilter[],
   type: WeedType,
+  match: WeedingMatch,
 ): string | null => {
   if (hasType(filters, type)) return "Already added";
+  if (match === "any") return null;
   if (type === "grubby" || type === "tooold") {
-    return hasType(filters, "doa") ? "Covered by Dead on Arrival" : null;
+    return hasType(filters, "doa")
+      ? "Covered by Dead on Arrival, unless you match any"
+      : null;
   }
   if (type === "doa") {
     const conflicts = (["grubby", "tooold"] as const).filter((other) =>
       hasType(filters, other),
     );
     return conflicts.length > 0
-      ? `Remove ${conflicts.map((other) => WEED_TYPE_LABELS[other]).join(" and ")} first`
+      ? `Remove ${conflicts.map((other) => WEED_TYPE_LABELS[other]).join(" and ")} first, or match any`
       : null;
   }
   return null;
@@ -69,8 +87,9 @@ export const getAddBlockedReason = (
 export const addFilter = (
   filters: WeedingFilter[],
   type: WeedType,
+  match: WeedingMatch,
 ): WeedingFilter[] =>
-  getAddBlockedReason(filters, type) === null
+  getAddBlockedReason(filters, type, match) === null
     ? [...filters, createFilter(type)]
     : filters;
 
@@ -91,6 +110,16 @@ export const updateFilter = (
 /** True when the filter leaves some items out. Dead on Arrival does even with no range set. */
 export const isFiltering = (filter: WeedingFilter): boolean =>
   filter.type === "doa" || parseMin(filter.min) !== undefined || filter.max !== "";
+
+/**
+ * True when the search needs the OR endpoint. Filters with no range are ignored when
+ * matching any, as they would match every item; with fewer than two left, "any" and "all"
+ * find the same items.
+ */
+export const isAnySearch = (
+  filters: readonly WeedingFilter[],
+  match: WeedingMatch,
+): boolean => match === "any" && filters.filter(isFiltering).length > 1;
 
 /**
  * The filters worth naming in summaries, crop names and reasons: those that narrow the
@@ -148,6 +177,16 @@ export const toRangeParams = (
   return params;
 };
 
+/** The `filters` parameter of the OR endpoint, e.g. "grubby:20:,tooold:60:120". */
+export const toFiltersParam = (filters: readonly WeedingFilter[]): string =>
+  filters
+    .filter(isFiltering)
+    .map(
+      ({ type, min, max }) =>
+        `${type}:${parseMin(min) ?? ""}:${parseMax(max) ?? ""}`,
+    )
+    .join(",");
+
 /** Fields of a saved cultivation, or of the route params an older crop opens Cultivate with. */
 export type CultivationFilterFields = Partial<
   Omit<SavedCultivation, "id" | "name" | "savedAt">
@@ -161,11 +200,14 @@ const toFilter = (type: WeedType, min: unknown, max: unknown): WeedingFilter =>
   );
 
 /** Drops unknown types, repeats and combinations the panel doesn't allow. */
-const sanitizeFilters = (filters: readonly WeedingFilter[]): WeedingFilter[] =>
+const sanitizeFilters = (
+  filters: readonly WeedingFilter[],
+  match: WeedingMatch,
+): WeedingFilter[] =>
   filters.reduce<WeedingFilter[]>(
     (kept, filter) =>
       WEED_TYPES.includes(filter?.type) &&
-      getAddBlockedReason(kept, filter.type) === null
+      getAddBlockedReason(kept, filter.type, match) === null
         ? [...kept, toFilter(filter.type, filter.min, filter.max)]
         : kept,
     [],
@@ -193,10 +235,13 @@ const fromSingleFilter = (c: CultivationFilterFields): WeedingFilter => {
   }
 };
 
+const getWeedingMatch = (c: CultivationFilterFields): WeedingMatch =>
+  c.weedingMatch === "any" ? "any" : "all";
+
 /** The filters of a weeding cultivation, in either the current or the single-filter format. */
 export const getWeedingFilters = (c: CultivationFilterFields): WeedingFilter[] =>
   Array.isArray(c.weedingFilters)
-    ? sanitizeFilters(c.weedingFilters)
+    ? sanitizeFilters(c.weedingFilters, getWeedingMatch(c))
     : [fromSingleFilter(c)];
 
 /**
@@ -206,11 +251,13 @@ export const getWeedingFilters = (c: CultivationFilterFields): WeedingFilter[] =
  */
 export const fromSavedCultivation = (
   c: CultivationFilterFields,
-): { filters: WeedingFilter[]; statuses?: string[] } => {
+): { filters: WeedingFilter[]; match: WeedingMatch; statuses?: string[] } => {
+  const match = getWeedingMatch(c);
   if (c.mode === "find") {
     const statuses = normalizeStatuses(c.statusType);
     return {
       filters: [toFilter("dead", c.inactiveWeeks, c.maxInactiveWeeks)], // held months, despite the name
+      match,
       statuses: statuses.length > 0 ? statuses : ["missing"],
     };
   }
@@ -230,7 +277,7 @@ export const fromSavedCultivation = (
   }
 
   const statuses = normalizeStatuses(savedStatuses);
-  return statuses.length > 0 ? { filters, statuses } : { filters };
+  return { filters, match, ...(statuses.length > 0 && { statuses }) };
 };
 
 /**
@@ -239,12 +286,14 @@ export const fromSavedCultivation = (
  */
 export const toSavedFields = (
   filters: WeedingFilter[],
+  match: WeedingMatch,
   statuses: string[],
 ): CultivationFilterFields & { mode: "weeding" } => {
   const fields: CultivationFilterFields & { mode: "weeding" } = {
     mode: "weeding",
     weedingFilters: filters,
   };
+  if (match === "any") fields.weedingMatch = match;
   if (statuses.length > 0) {
     fields.statusType = statuses as SavedCultivation["statusType"];
   }

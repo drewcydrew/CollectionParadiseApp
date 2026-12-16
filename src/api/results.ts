@@ -68,7 +68,7 @@ export type ResultsByTargetResponse = {
 };
 
 // ---------------------------------------------------------------------------
-// Private helpers
+// Helpers (those exported are shared with weedingSearch.ts)
 // ---------------------------------------------------------------------------
 
 const formatDateField = (dateString: string | null | undefined): string | undefined => {
@@ -97,7 +97,7 @@ const mapItemFieldsWithDateFormatting = (item: any): Book => {
 export const MAX_RESULTS_BY_BARCODES = MAX_CROP_ITEMS;
 const RESULTS_BY_BARCODES_CHUNK_SIZE = 300;
 
-const extractItemsFromSectionedResponse = (data: any): any[] => {
+export const extractItemsFromSectionedResponse = (data: any): any[] => {
   if (data?.titles && Array.isArray(data.titles)) {
     return data.titles.flatMap((titleGroup: any) => titleGroup.items ?? []);
   }
@@ -110,7 +110,7 @@ const extractItemsFromSectionedResponse = (data: any): any[] => {
   ];
 };
 
-const mapRawItemsToBooks = (rawItems: any[]): Book[] => {
+export const mapRawItemsToBooks = (rawItems: any[]): Book[] => {
   return rawItems.map((item) => {
     const book = mapItemFieldsWithDateFormatting(item);
     book.isOnLoan = item.item_status === 'ON-LOAN';
@@ -196,7 +196,7 @@ const chunkArray = <T,>(items: T[], chunkSize: number): T[][] => {
 
 /** Converts a comma-separated library code string to a clean, encoded URL value.
  *  Strips "ALL_LIBRARIES" and empty entries. Expands GROUP_ entries into their member libraries. */
-const buildLibraryCodeParam = (libraryCode?: string): string | null => {
+export const buildLibraryCodeParam = (libraryCode?: string): string | null => {
   if (!libraryCode) return null;
   const rawCodes = libraryCode
     .split(',')
@@ -218,7 +218,7 @@ const buildLibraryCodeParam = (libraryCode?: string): string | null => {
 
 /** Converts a comma-separated collection code string to a clean, encoded URL value.
  *  Strips "ALL" and empty entries. Expands GROUP_ entries using the server's collection groups. */
-const buildCollectionCodeParam = async (
+export const buildCollectionCodeParam = async (
   serverlessUrl: string,
   collectionCode?: string,
 ): Promise<string | null> => {
@@ -228,7 +228,7 @@ const buildCollectionCodeParam = async (
 
 /** Converts a comma-separated excluded library code string to a clean, encoded URL value.
  *  Strips "NONE" and empty entries. Expands GROUP_ entries into their member libraries. */
-const buildExcludedLibrariesParam = (excludedLibraries?: string): string | null => {
+export const buildExcludedLibrariesParam = (excludedLibraries?: string): string | null => {
   if (!excludedLibraries) return null;
   const rawCodes = excludedLibraries
     .split(',')

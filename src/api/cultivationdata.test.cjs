@@ -37,8 +37,12 @@ test("combined weeding filters and statuses survive syncing", () => {
     { type: "grubby", min: "20", max: "" },
     { type: "dead", min: "0", max: "36" },
   ];
-  const synced = sync(toSavedFields(filters, ["available", "on-loan"]));
-  assert.deepEqual(fromSavedCultivation(synced), { filters, statuses: ["available", "on-loan"] });
+  const synced = sync(toSavedFields(filters, "any", ["available", "on-loan"]));
+  assert.deepEqual(fromSavedCultivation(synced), {
+    filters,
+    match: "any",
+    statuses: ["available", "on-loan"],
+  });
   // App versions that predate combined filters read the first one from these fields
   assert.equal(synced.filterType, "tooold");
   assert.equal(synced.weedingCreatedMonths, "60");
@@ -47,10 +51,10 @@ test("combined weeding filters and statuses survive syncing", () => {
 test("former Transfers and Status saves still convert after syncing", () => {
   assert.deepEqual(
     fromSavedCultivation(sync({ mode: "transfer", minCharges: "28", inactiveMonths: "15", createdMonths: "0" })),
-    { filters: [{ type: "grubby", min: "28", max: "" }, { type: "dead", min: "15", max: "" }] },
+    { filters: [{ type: "grubby", min: "28", max: "" }, { type: "dead", min: "15", max: "" }], match: "all" },
   );
   assert.deepEqual(
     fromSavedCultivation(sync({ mode: "find", statusType: ["missing", "lost"], inactiveWeeks: "5" })),
-    { filters: [{ type: "dead", min: "5", max: "" }], statuses: ["missing", "lost"] },
+    { filters: [{ type: "dead", min: "5", max: "" }], match: "all", statuses: ["missing", "lost"] },
   );
 });

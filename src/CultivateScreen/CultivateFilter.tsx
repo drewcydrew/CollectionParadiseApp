@@ -13,6 +13,7 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { StatisticsParams } from "../api/statistics";
 import { fetchItemsCount } from "../api/libraryCollectionStats";
+import { fetchWeedingAnyCount } from "../api/weedingSearch";
 import { SavedCultivation, WeedType } from "../types/types";
 import { useSettings } from "../context/EndpointSettings";
 import { useTheme } from "../context/ThemeContext";
@@ -24,17 +25,27 @@ import WeedingSlider from "./WeedingSlider";
 import { useWeedingStatistics } from "./useWeedingStatistics";
 import { describeWeedingFilters } from "./cultivateUtils";
 import {
+  canMatchAll,
   getAddBlockedReason,
+  isAnySearch,
   isFiltering,
+  toFiltersParam,
   toRangeParams,
   WEED_TYPE_LABELS,
   WEED_TYPES,
   WeedingFilter,
+  WeedingMatch,
 } from "./weedingFilters";
 import Panel from "../components/Panel";
+import ButtonGroup from "../components/ButtonGroup";
 import Button, { IconButton } from "../components/Button";
 import Badge from "../components/Badge";
 import Chip from "../components/Chip";
+
+const MATCH_OPTIONS: { value: WeedingMatch; label: string; hint: string }[] = [
+  { value: "all", label: "All", hint: "Items must match every filter" },
+  { value: "any", label: "Any", hint: "Items must match at least one filter" },
+];
 
 /** Window width from which sliders sit in two columns. */
 const TWO_COLUMN_MIN_WIDTH = 1000;
@@ -44,6 +55,8 @@ interface CultivateFilterProps {
   onExpandedChange: (expanded: boolean) => void;
 
   filters: WeedingFilter[];
+  match: WeedingMatch;
+  onMatchChange: (match: WeedingMatch) => void;
   onAddFilter: (type: WeedType) => void;
   onRemoveFilter: (type: WeedType) => void;
   onFilterChange: (
@@ -99,6 +112,8 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
   expanded,
   onExpandedChange,
   filters,
+  match,
+  onMatchChange,
   onAddFilter,
   onRemoveFilter,
   onFilterChange,
@@ -134,7 +149,7 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
 
   const [itemCount, setItemCount] = useState<number | null>(null);
   const [countLoading, setCountLoading] = useState(false);
-  const [countError, setCountError] = useState(false);
+  const [countError, setCountError] = useState<string | null>(null);
 
   // Save / Load cultivation state
   const [saveModalVisible, setSaveModalVisible] = useState(false);
@@ -184,17 +199,33 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
     serverlessUrl,
     statisticsScope,
     filters,
+    match,
     isPreferencesReady,
   );
 
-  const countRangeKey = JSON.stringify(toRangeParams(isBypassed ? [] : filters));
+  const appliedFilters = isBypassed ? [] : filters;
+  // Set only when the search matches any of several filters
+  const anyFilters = isAnySearch(appliedFilters, match)
+    ? toFiltersParam(appliedFilters)
+    : null;
+  const countRangeKey = JSON.stringify(
+    anyFilters ? {} : toRangeParams(appliedFilters),
+  );
   useEffect(() => {
     // Ignore a slower, older request that finishes after a newer one
     let isCurrent = true;
     const fetchCount = async () => {
       setCountLoading(true);
-      setCountError(false);
+      setCountError(null);
       try {
+        if (anyFilters) {
+          const total = await fetchWeedingAnyCount(serverlessUrl, {
+            ...statisticsScope,
+            filters: anyFilters,
+          });
+          if (isCurrent) setItemCount(total);
+          return;
+        }
         const response = await fetchItemsCount(serverlessUrl, {
           libraryCodes: libraryCode,
           collectionCodes: collectionCode,
@@ -214,7 +245,7 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
       } catch (error) {
         if (!isCurrent) return;
         console.error("Error fetching weeding count:", error);
-        setCountError(true);
+        setCountError(error instanceof Error ? error.message : String(error));
         setItemCount(null);
       } finally {
         if (isCurrent) setCountLoading(false);
@@ -238,7 +269,9 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
     statuses,
     notAvailableAt,
     neverBorrowedAt,
+    statisticsScope,
     countRangeKey,
+    anyFilters,
     serverlessUrl,
   ]);
 
@@ -303,7 +336,7 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
   const getPanelSummary = () => {
     if (isBypassed) return "Bypassed";
     return [
-      describeWeedingFilters(filters) || "No filters",
+      describeWeedingFilters(filters, match) || "No filters",
       itemCount !== null ? itemCount.toLocaleString() : "",
     ]
       .filter(Boolean)
@@ -312,8 +345,10 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
 
   const typesToAdd = WEED_TYPES.filter(
     (type) => !filters.some((filter) => filter.type === type),
-  ).map((type) => ({ type, blockedReason: getAddBlockedReason(filters, type) }));
-  const canAdd = typesToAdd.some(({ blockedReason }) => blockedReason === null);
+  ).map((type) => ({
+    type,
+    blockedReason: getAddBlockedReason(filters, type, match),
+  }));
   // Types blocked for the same reason share one note
   const blockedNotes = [
     ...new Set(
@@ -325,6 +360,9 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
       .map(({ type }) => WEED_TYPE_LABELS[type]);
     return `${names.join(" and ")}: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}.`;
   });
+
+  const hasSeveralFilters = filters.length > 1;
+  const isAllBlocked = !canMatchAll(filters);
 
   const handleAdd = (type: WeedType) => {
     onAddFilter(type);
@@ -417,19 +455,50 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
             >
               <View style={themedStyles.toolbar}>
                 <Text style={themedStyles.countText}>{getCountText()}</Text>
-                {canAdd && (
-                  <Button
-                    label="Add filter"
-                    icon={isAddOpen ? "chevron-up" : "add"}
-                    size="sm"
-                    variant="secondary"
-                    accessibilityState={{ expanded: isAddOpen }}
-                    onPress={() => setIsAddOpen((open) => !open)}
-                  />
-                )}
+                <View style={themedStyles.toolbarControls}>
+                  {/* Also shown while adding, as matching any allows more combinations */}
+                  {(hasSeveralFilters || isAddOpen) && (
+                    <View style={themedStyles.matchControl}>
+                      <Text style={themedStyles.matchLabel}>Match</Text>
+                      <ButtonGroup>
+                        {MATCH_OPTIONS.map(({ value, label, hint }) => (
+                          <Chip
+                            key={value}
+                            label={label}
+                            selected={match === value}
+                            disabled={value === "all" && isAllBlocked}
+                            accessibilityRole="tab"
+                            accessibilityLabel={`Match ${label.toLowerCase()}`}
+                            accessibilityHint={hint}
+                            onPress={() => onMatchChange(value)}
+                          />
+                        ))}
+                      </ButtonGroup>
+                    </View>
+                  )}
+                  {typesToAdd.length > 0 && (
+                    <Button
+                      label="Add filter"
+                      icon={isAddOpen ? "chevron-up" : "add"}
+                      size="sm"
+                      variant="secondary"
+                      accessibilityState={{ expanded: isAddOpen }}
+                      onPress={() => setIsAddOpen((open) => !open)}
+                    />
+                  )}
+                </View>
               </View>
 
-              {canAdd && isAddOpen && (
+              {isAllBlocked && (
+                <Text style={themedStyles.toolbarNote}>
+                  Remove Dead on Arrival to match all.
+                </Text>
+              )}
+              {anyFilters && countError ? (
+                <Text style={themedStyles.toolbarNote}>{countError}</Text>
+              ) : null}
+
+              {typesToAdd.length > 0 && isAddOpen && (
                 <View style={themedStyles.addOptions}>
                   <View style={themedStyles.addChips}>
                     {typesToAdd.map(({ type, blockedReason }) => (
@@ -471,6 +540,13 @@ const CultivateFilter: React.FC<CultivateFilterProps> = ({
                       <WeedingSlider
                         filter={filter}
                         statistics={statistics}
+                        note={
+                          match === "any" &&
+                          hasSeveralFilters &&
+                          !isFiltering(filter)
+                            ? "set a range to include this"
+                            : undefined
+                        }
                         onChange={(patch) => onFilterChange(filter.type, patch)}
                         onRemove={() => onRemoveFilter(filter.type)}
                         onScrollDisable={onScrollDisable}
@@ -563,9 +639,33 @@ const styles = (colours: typeof lightColours) =>
     },
     toolbar: {
       flexDirection: "row",
+      flexWrap: "wrap",
       alignItems: "center",
       justifyContent: "space-between",
+      gap: 8,
       minHeight: 36,
+      marginBottom: 8,
+    },
+    toolbarControls: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      alignItems: "center",
+      gap: 12,
+      marginLeft: "auto",
+    },
+    matchControl: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+    },
+    matchLabel: {
+      fontSize: webTextSize(13),
+      color: colours.textSecondary,
+    },
+    toolbarNote: {
+      fontSize: webTextSize(12),
+      color: colours.textSecondary,
+      textAlign: "right",
       marginBottom: 8,
     },
     countText: {

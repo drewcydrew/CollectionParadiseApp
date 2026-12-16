@@ -433,7 +433,8 @@ export const mapDatabaseCropToCropType = (dbCrop: any, items: any[] = []): Crop 
     if (!raw) return undefined;
     try {
       const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      return parsed && typeof parsed === 'object' && (parsed.query || parsed.kind === 'target')
+      return parsed && typeof parsed === 'object' &&
+        (parsed.query || parsed.kind === 'target' || parsed.kind === 'weeding-any')
         ? (parsed as CropCultivation)
         : undefined;
     } catch (error) {

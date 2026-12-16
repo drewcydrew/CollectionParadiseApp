@@ -19,6 +19,11 @@ import {
   fetchResultsLite,
   ResultsParams,
 } from "../api/results";
+import {
+  fetchWeedingAnyResults,
+  WeedingAnyQuery,
+  WeedingAnyResults,
+} from "../api/weedingSearch";
 import { prepareBooksForCropSave } from "../api/cropSavePreprocessing";
 import { FindStatusType } from "../api/find";
 import { Book } from "../types/types";
@@ -54,9 +59,13 @@ import {
 } from "./cultivateUtils";
 import {
   getNamedFilters,
+  isAnySearch,
+  MATCH_JOINERS,
+  toFiltersParam,
   toRangeParams,
   WEED_TYPE_LABELS,
   WeedingFilter,
+  WeedingMatch,
 } from "./weedingFilters";
 import { MAX_CROP_ITEMS } from "../constants/cropLimits";
 
@@ -66,6 +75,7 @@ interface ResultsScreenProps {
   collectionCode: string | string[];
   /** Weeding filters to apply; empty when bypassed. */
   filters: WeedingFilter[];
+  match: WeedingMatch;
   statusType?: FindStatusType[];
   author?: string;
   title?: string;
@@ -98,6 +108,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     libraryCode,
     collectionCode,
     filters,
+    match,
     statusType,
     author,
     title,
@@ -162,6 +173,10 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [items, setItems] = useState<Book[]>([]);
+    // The filters each item matched, by barcode. Filled only when matching any of several.
+    const [matchedFilters, setMatchedFilters] = useState<
+      WeedingAnyResults["matched"]
+    >({});
     const [isResultsLimited, setIsResultsLimited] = useState(false);
 
     const topItemsLabel = `Top ${topItemsCount}`;
@@ -509,7 +524,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
       } else {
         const filterLabel = getNamedFilters(filters)
           .map((filter) => WEED_TYPE_LABELS[filter.type])
-          .join(" + ");
+          .join(MATCH_JOINERS[match]);
         defaultName = [
           `Weed ${filterLabel}`.trim(),
           shortLibrary,
@@ -530,6 +545,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
       libraryCode,
       collectionCode,
       filters,
+      match,
       author,
       title,
       subject,
@@ -598,7 +614,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
       } else {
         const filterLabel = getNamedFilters(filters)
           .map((filter) => WEED_TYPE_LABELS[filter.type])
-          .join(" + ");
+          .join(MATCH_JOINERS[match]);
         defaultName = [
           `Weed ${filterLabel}`.trim(),
           shortLibrary,
@@ -617,6 +633,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     }, [
       libraryCode,
       filters,
+      match,
       collectionCode,
       author,
       title,
@@ -642,6 +659,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         libraryCode,
         collectionCode,
         filters,
+        match,
         statusType,
         author,
         title,
@@ -661,6 +679,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         libraryCode,
         collectionCode,
         filters,
+        match,
         statusType,
         author,
         title,
@@ -678,9 +697,9 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
       ],
     );
 
-    // Build the ResultsParams object from memoized fetchParams.  Defined at
-    // component scope so the save handler can reuse it for the full re-fetch.
-    const builtParams = useMemo<ResultsParams>(() => {
+    // The request without its weeding filters and excluded locations, built from memoized
+    // fetchParams.
+    const scopeParams = useMemo<Omit<ResultsParams, "mode">>(() => {
       const processedLibraryCode = Array.isArray(libraryCode)
         ? libraryCode
             .filter((c) => c !== "ALL_LIBRARIES" && c !== "")
@@ -704,10 +723,6 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
           : undefined;
 
       return {
-        // "transfer" is the results API's name for "apply every range given". Crops keep this
-        // query for refreshing, and app versions that predate combined weeding filters
-        // would ignore the ranges under any other mode.
-        mode: "transfer",
         libraryCode: processedLibraryCode,
         collectionCode: processedCollectionCode,
         excludedLibraries: processedExcludedLibraries,
@@ -719,13 +734,14 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         dei: dei?.trim() || undefined,
         itemType: itemType?.trim() || undefined,
         ...(statusType && statusType.length > 0 && { status: statusType }),
-        ...toRangeParams(filters),
         top: showTopItems ? topItemsCount : undefined,
         verbose: showTopItems ? !mergeCopies : undefined,
       };
     }, [fetchParams]);
 
-    const resultsLiteParams = useMemo<ResultsParams>(() => {
+    const excludedLocationParams = useMemo<
+      Pick<ResultsParams, "excludedLibraries" | "excludedPreviousLibraries">
+    >(() => {
       const excludedAvailabilityLibraries = [
         ...new Set(
           notAvailableAt.map((code) => code.trim()).filter(Boolean),
@@ -738,7 +754,6 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
       ];
 
       return {
-        ...builtParams,
         excludedLibraries:
           excludedAvailabilityLibraries.length > 0
             ? excludedAvailabilityLibraries.join(",")
@@ -748,9 +763,35 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
             ? excludedPreviousLibraries.join(",")
             : undefined,
       };
-    }, [builtParams, notAvailableAt, neverBorrowedAt]);
+    }, [notAvailableAt, neverBorrowedAt]);
 
-    const requestParams = showTopItems ? builtParams : resultsLiteParams;
+    // The request when items must match every filter
+    const requestParams = useMemo<ResultsParams>(
+      () => ({
+        // "transfer" is the results API's name for "apply every range given". Crops keep this
+        // query for refreshing, and app versions that predate combined weeding filters
+        // would ignore the ranges under any other mode.
+        mode: "transfer",
+        ...scopeParams,
+        ...toRangeParams(filters),
+        // The top-items endpoint doesn't support these
+        ...(!showTopItems && excludedLocationParams),
+      }),
+      [scopeParams, filters, showTopItems, excludedLocationParams],
+    );
+
+    // The request when items can match any of several filters; otherwise null
+    const anyQuery = useMemo<WeedingAnyQuery | null>(
+      () =>
+        isAnySearch(filters, match)
+          ? {
+              ...scopeParams,
+              ...excludedLocationParams,
+              filters: toFiltersParam(filters),
+            }
+          : null,
+      [scopeParams, filters, match, excludedLocationParams],
+    );
 
     // Optimize the main fetch effect
     useEffect(() => {
@@ -766,15 +807,21 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
           setError(null);
           setIsResultsLimited(false);
 
-          if (showTopItems) {
+          if (anyQuery) {
+            const result = await fetchWeedingAnyResults(serverlessUrl, anyQuery);
+            if (!isCurrent) return;
+            setItems(result.items);
+            setMatchedFilters(result.matched);
+            setIsResultsLimited(result.isLimited);
+          } else if (showTopItems) {
             // Aggregated top-items path — respects the selected count.
-            const result = await fetchResultsAggregated(serverlessUrl, {
-              ...builtParams,
-              top: topItemsCount,
-              verbose: !mergeCopies,
-            });
+            const result = await fetchResultsAggregated(
+              serverlessUrl,
+              requestParams,
+            );
             if (!isCurrent) return;
             setItems(result);
+            setMatchedFilters({});
           } else {
             // Preview path — use lightweight endpoint
             const { items: result, isLimited } = await fetchResultsLite(
@@ -783,6 +830,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
             );
             if (!isCurrent) return;
             setItems(result);
+            setMatchedFilters({});
             setIsResultsLimited(isLimited);
           }
         } catch (error) {
@@ -801,6 +849,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     }, [
       fetchParams, // Use memoized params
       requestParams,
+      anyQuery,
     ]);
 
     const handleItemPress = (item: Book) => {
@@ -844,6 +893,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         savedAt: "",
         mode: "weeding",
         weedingFilters: filters,
+        weedingMatch: match === "any" ? match : undefined,
         statusType,
       });
       const summary = [
@@ -858,7 +908,9 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
       return {
         version: 1,
         mode: "weeding",
-        query: requestParams,
+        ...(anyQuery
+          ? { kind: "weeding-any" as const, anyQuery }
+          : { query: requestParams }),
         fetchMode: showTopItems ? "aggregated" : "lite",
         clientFilters: {
           hiddenStatuses,
@@ -1047,18 +1099,25 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
       const barcodes = filteredItems
         .map((item) => item.humeLibraryData?.item_barcode?.trim())
         .filter((barcode): barcode is string => Boolean(barcode));
-      // Reason column: the crop type the dialog suggests, then the search and filters.
-      const reason = cultivationReason({
-        cropType,
-        mode: "weeding",
-        weedingFilters: getNamedFilters(filters),
-        statusType,
-        author,
-        title,
-        subject,
-        showTopItems,
-        topItemsCount,
-      });
+      // Reason column: the crop type the dialog suggests, then the search and the filters
+      // that the item matched.
+      const namedFilters = getNamedFilters(filters);
+      const getReason = (barcode?: string) => {
+        const matched = barcode ? matchedFilters[barcode] : undefined;
+        return cultivationReason({
+          cropType,
+          mode: "weeding",
+          weedingFilters: matched
+            ? namedFilters.filter(({ type }) => matched.includes(type))
+            : namedFilters,
+          statusType,
+          author,
+          title,
+          subject,
+          showTopItems,
+          topItemsCount,
+        });
+      };
       const controller = new AbortController();
       exportAbortRef.current = controller;
       setExportError(null);
@@ -1071,7 +1130,13 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
           const result = await exportItemsAsSpreadsheet({
             serverlessUrl,
             barcodes,
-            reason,
+            ...(anyQuery
+              ? {
+                  reasons: Object.fromEntries(
+                    barcodes.map((barcode) => [barcode, getReason(barcode)]),
+                  ),
+                }
+              : { reason: getReason() }),
             name,
             format: spreadsheetFormat,
             signal: controller.signal,
@@ -1086,7 +1151,10 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
           console.error("Could not export item details; saving the results as shown:", detailError);
         }
         await saveSpreadsheet({
-          csv: buildSearchResultsCsv(filteredItems, { reason }),
+          csv: buildSearchResultsCsv(filteredItems, {
+            reason: (item) =>
+              getReason(item.humeLibraryData?.item_barcode?.trim()),
+          }),
           name,
           format: spreadsheetFormat,
         });

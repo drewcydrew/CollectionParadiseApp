@@ -51,7 +51,7 @@ const groupByYear = (data: Distribution): Distribution => {
 
 const getSliderData = (
   type: WeedType,
-  { stats, inactivityStats }: WeedingStatistics,
+  { stats, inactivityStats, isWholeScope }: WeedingStatistics,
 ): { distribution: Distribution; max: number } => {
   if (type === "grubby") {
     return {
@@ -65,10 +65,14 @@ const getSliderData = (
       max: inactivityStats?.max_inactive_months || 100,
     };
   }
-  // For Dead on Arrival the statistics are already limited to items never borrowed.
   const oldest = stats ? (stats.max_age_months ?? 0) : 240;
   return {
-    distribution: stats?.age_months_distribution ?? [],
+    // Unless they cover the whole scope, the statistics are already limited to items
+    // never borrowed when Dead on Arrival is used
+    distribution:
+      (type === "doa" && isWholeScope
+        ? stats?.doa_months_distribution
+        : stats?.age_months_distribution) ?? [],
     max: Math.min(oldest < 12 ? 24 : oldest, MAX_AGE_MONTHS),
   };
 };
@@ -76,6 +80,8 @@ const getSliderData = (
 interface WeedingSliderProps {
   filter: WeedingFilter;
   statistics: WeedingStatistics;
+  /** Shown beside the name in place of the usual hint, so the slider doesn't move. */
+  note?: string;
   onChange: (patch: { min?: string; max?: string }) => void;
   onRemove: () => void;
   onScrollDisable?: () => void;
@@ -86,6 +92,7 @@ interface WeedingSliderProps {
 const WeedingSlider: React.FC<WeedingSliderProps> = ({
   filter,
   statistics,
+  note,
   onChange,
   onRemove,
   onScrollDisable,
@@ -136,7 +143,7 @@ const WeedingSlider: React.FC<WeedingSliderProps> = ({
       <View style={themedStyles.header}>
         <Text style={themedStyles.name}>
           {name}
-          <Text style={themedStyles.hint}> ({WEED_TYPE_HINTS[type]})</Text>
+          <Text style={themedStyles.hint}> ({note ?? WEED_TYPE_HINTS[type]})</Text>
         </Text>
         {statistics.loading && (
           <ActivityIndicator

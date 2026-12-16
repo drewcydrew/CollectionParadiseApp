@@ -1,4 +1,5 @@
 import type {
+  AnySearchCropCultivation,
   Book,
   CropCultivation,
   CropRefreshResult,
@@ -10,6 +11,7 @@ import {
   fetchResultsByTarget,
   fetchResultsLite,
 } from "./results";
+import { fetchWeedingAnyResults } from "./weedingSearch";
 import { prepareBooksForCropSave } from "./cropSavePreprocessing";
 import { isHiddenByStatus, passesCopyFilter } from "../CultivateScreen/cultivateUtils";
 import { fetchMetricCropBooksByTarget } from "../AnalysisTargetsScreen/grubbyCrop";
@@ -42,9 +44,13 @@ export const getBookKey = (book: Book, keyByTitle = false): string | null => {
 export const usesTitleKeys = (cultivation: CropCultivation): boolean =>
   cultivation.kind !== "target" &&
   cultivation.fetchMode === "aggregated" &&
-  cultivation.query.verbose !== true;
+  (cultivation.kind === "weeding-any" ? cultivation.anyQuery : cultivation.query)
+    .verbose !== true;
 
-const withClientFilters = (books: Book[], cultivation: SearchCropCultivation): Book[] => {
+const withClientFilters = (
+  books: Book[],
+  cultivation: SearchCropCultivation | AnySearchCropCultivation,
+): Book[] => {
   const { hiddenStatuses, copyFilters } = cultivation.clientFilters;
   return books.filter(
     (book) =>
@@ -80,14 +86,20 @@ export const fetchCultivationBooks = async (
     });
   }
 
-  const { query, fetchMode, fetchCheckoutHistory } = cultivation;
+  const { fetchMode, fetchCheckoutHistory } = cultivation;
   let matching: Book[];
 
   if (fetchMode === "aggregated") {
-    const items = await fetchResultsAggregated(serverlessUrl, query);
+    const items =
+      cultivation.kind === "weeding-any"
+        ? (await fetchWeedingAnyResults(serverlessUrl, cultivation.anyQuery)).items
+        : await fetchResultsAggregated(serverlessUrl, cultivation.query);
     matching = withClientFilters(items, cultivation);
   } else {
-    const { items, isLimited } = await fetchResultsLite(serverlessUrl, query);
+    const { items, isLimited } =
+      cultivation.kind === "weeding-any"
+        ? await fetchWeedingAnyResults(serverlessUrl, cultivation.anyQuery)
+        : await fetchResultsLite(serverlessUrl, cultivation.query);
     if (isLimited) {
       throw new Error(
         "The criteria match more items than can be refreshed at once. Narrow the criteria in Cultivate and save a new crop.",
