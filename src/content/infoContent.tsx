@@ -7,10 +7,10 @@ Garden data is saved locally on your device. Be sure to click "Sync" to download
 `;
 
 export const cultivateScreenContent = `
-  Welcome to the Cultivate screen! Here you can create new crops using one of three types: Weeding, Find, or Transfer.
+  Welcome to the Cultivate screen! Here you can find items and save them as a new crop.
 
-  • Use the Filter Mode panel to select a search type. Use the buttons to reset filters to default or to save current selections as the default.  
-  • Use the Library and Collection panel to select a library and collection. Use Filter Settings to add additional search parameters.  
+  • Use the Library & Collection panel to select a library, collection and status.  
+  • Use the Weeding panel to filter by checkouts, activity or age. Select Add filter to combine sliders.  
   • Once you're happy with your search, click View to expand the results and save the crop.
 `;
 

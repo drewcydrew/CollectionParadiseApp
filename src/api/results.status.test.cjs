@@ -40,3 +40,31 @@ for (const fetcher of [fetchResultsLite, fetchResultsAggregated]) {
     });
   }
 }
+
+test("combined weeding filters reach the results request as ranges", async () => {
+  const { toRangeParams } = require("../CultivateScreen/weedingFilters");
+  const filters = [
+    { type: "grubby", min: "20", max: "90" },
+    { type: "dead", min: "6", max: "36" },
+    { type: "tooold", min: "24", max: "120" },
+  ];
+  const expected = toRangeParams(filters);
+  assert.equal(Object.keys(expected).length, 6);
+  const originalFetch = global.fetch;
+  for (const fetcher of [fetchResultsLite, fetchResultsAggregated]) {
+    let requested;
+    global.fetch = async (url) => {
+      requested = new URL(url);
+      throw new Error("stubbed");
+    };
+    try {
+      await fetcher("http://server/api", { mode: "transfer", top: 20, ...expected }).catch(() => {});
+    } finally {
+      global.fetch = originalFetch;
+    }
+    const sent = Object.fromEntries(
+      Object.keys(expected).map((key) => [key, Number(requested.searchParams.get(key))]),
+    );
+    assert.deepEqual(sent, expected, fetcher.name);
+  }
+});

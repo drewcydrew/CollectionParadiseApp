@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   ActivityIndicator,
-  Switch,
   Platform,
 } from "react-native";
 import { RangeSlider } from "./CustomSilder";
@@ -13,20 +12,10 @@ import { StatisticsResponse } from "../api/statistics";
 import { FindStatusType } from "../api/find";
 import { getLibrariesInGroup } from "../utils/libraryGroupings";
 import { useSettings } from "../context/EndpointSettings";
-import CustomPicker from "../components/CustomPicker";
 import { useTheme } from "../context/ThemeContext";
 import { lightColours } from "../styles/colours";
 import ButtonGroup from "../components/ButtonGroup";
 import Chip from "../components/Chip";
-
-const TRANSFER_STATUS_TYPES = [
-  { label: "Missing Items", value: "missing" },
-  { label: "Claimed Returned Items", value: "claimed" },
-  { label: "In Transit", value: "intransit" },
-  { label: "On Loan", value: "on-loan" },
-  { label: "Assumed Lost", value: "lost" },
-  { label: "Available", value: "available" },
-];
 
 const normalizeLocationCodes = (
   codes?: string | string[],
@@ -68,15 +57,8 @@ interface TransferFilterInputsProps {
   dei?: string; // DEI category filter
   itemType?: string; // Item type filter
   geography?: string; // Geography filter (comma-separated codes)
-  // Item status filter (mirrors Find mode)
+  // Item statuses, chosen outside this component
   statusType?: FindStatusType | FindStatusType[];
-  onStatusTypeChange?: (type: FindStatusType | FindStatusType[]) => void;
-  // Notifies parent when the status toggle is turned on or off
-  onStatusFilterEnabledChange?: (enabled: boolean) => void;
-  // Controlled value for the status filter toggle
-  isStatusFilterEnabled?: boolean;
-  /** Hide the status controls when the screen has its own; statusType still filters. */
-  hideStatusFilter?: boolean;
   // NEW: Add bypass state props
   isLibraryCollectionBypassed?: boolean;
   isAuthorTitleBypassed?: boolean;
@@ -117,10 +99,6 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
   geography,
   // Item status filter
   statusType,
-  onStatusTypeChange,
-  onStatusFilterEnabledChange,
-  isStatusFilterEnabled = false,
-  hideStatusFilter = false,
   // NEW: Add bypass state parameters
   isLibraryCollectionBypassed = false,
   isAuthorTitleBypassed = false,
@@ -158,15 +136,6 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
       yearMap.set(year, (yearMap.get(year) || 0) + count);
     }
     return Array.from(yearMap.entries()).sort(([a], [b]) => a - b);
-  };
-
-  // Item status filter is opt-in — toggle is controlled by the parent
-  const handleStatusToggle = (enabled: boolean) => {
-    onStatusFilterEnabledChange && onStatusFilterEnabledChange(enabled);
-    if (!enabled) {
-      // Clear any selected statuses when the filter is disabled
-      onStatusTypeChange && onStatusTypeChange([]);
-    }
   };
 
   // Get settings context for serverless URL
@@ -626,33 +595,6 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
 
   return (
     <>
-      {!hideStatusFilter && (
-        <View style={themedStyles.statusToggleRow}>
-          <Text style={themedStyles.inputLabel}>Filter by Item Status</Text>
-          <Switch
-            value={isStatusFilterEnabled}
-            onValueChange={handleStatusToggle}
-            trackColor={{ false: "#cccccc", true: "#ec008c" }}
-            thumbColor={isStatusFilterEnabled ? "#ffffff" : "#f4f3f4"}
-          />
-        </View>
-      )}
-
-      {!hideStatusFilter && isStatusFilterEnabled && (
-        <View style={themedStyles.inputGroup}>
-          <CustomPicker
-            value={statusType || []}
-            onValueChange={(value) =>
-              onStatusTypeChange &&
-              onStatusTypeChange(value as FindStatusType | FindStatusType[])
-            }
-            options={TRANSFER_STATUS_TYPES}
-            label=""
-            multiple={true}
-          />
-        </View>
-      )}
-
       {mainLoading && !mainStats ? (
         <View style={themedStyles.loadingContainer}>
           <ActivityIndicator size="small" color="#ec008c" />
@@ -922,21 +864,6 @@ export const TransferFilterInputs: React.FC<TransferFilterInputsProps> = ({
 
 const styles = (colours: typeof lightColours) =>
   StyleSheet.create({
-    inputGroup: {
-      marginBottom: 16,
-    },
-    inputLabel: {
-      fontSize: 14,
-      fontWeight: "500",
-      color: colours.text,
-      marginBottom: 8,
-    },
-    statusToggleRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      marginBottom: 12,
-    },
     loadingContainer: {
       flexDirection: "row",
       alignItems: "center",

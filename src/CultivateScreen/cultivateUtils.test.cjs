@@ -127,3 +127,21 @@ test("cultivation summaries name the chosen statuses in every mode", () => {
   assert.equal(buildSummary({ mode: "find" }), "Missing");
   assert.equal(buildSummary({ mode: "find", statusType: "lost" }), "Lost");
 });
+
+test("summaries list every weeding filter with a range", () => {
+  const weedingFilters = [
+    { type: "grubby", min: "20", max: "" },
+    { type: "tooold", min: "60", max: "120" },
+    { type: "dead", min: "0", max: "" },
+  ];
+  assert.equal(
+    buildSummary({ mode: "weeding", weedingFilters, statusType: ["available"] }),
+    "Grubby ≥20 checkouts + Too Old 60–120 mo — Available",
+  );
+  // One filter reads the same in the current and the single-filter format
+  assert.equal(
+    buildSummary({ mode: "weeding", weedingFilters: [weedingFilters[0]] }),
+    buildSummary({ mode: "weeding", filterType: "grubby", threshold: "20" }),
+  );
+  assert.equal(buildSummary({ mode: "weeding", weedingFilters: [], statusType: ["lost"] }), "Lost");
+});

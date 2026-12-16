@@ -11,8 +11,8 @@ import {
 import SearchResults from "./SearchResults";
 import { fetchItemsCount } from "../api/libraryCollectionStats";
 import { FindStatusType } from "../api/find";
-import { WeedType } from "../types/types";
-import { getLibrariesInGroup } from "../utils/libraryGroupings";
+import { toRangeParams, WeedingFilter } from "./weedingFilters";
+import { describeWeedingFilters } from "./cultivateUtils";
 import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { RootStackParamList } from "../types/types";
@@ -22,33 +22,6 @@ import { useSettings } from "../context/EndpointSettings";
 import Panel from "../components/Panel";
 import Button from "../components/Button";
 import Chip from "../components/Chip";
-
-const COUNT_STATUS_VALUES = new Set([
-  "missing",
-  "claimed",
-  "intransit",
-  "lost",
-  "on-loan",
-  "available",
-  "holds",
-  "avail-soon",
-]);
-
-const normalizeCountStatuses = (
-  statusValue?: string | string[],
-): string | string[] | undefined => {
-  if (!statusValue) return undefined;
-
-  const rawValues = Array.isArray(statusValue) ? statusValue : [statusValue];
-  const normalized = rawValues
-    .map((status) => status.trim().toLowerCase())
-    .filter((status) => COUNT_STATUS_VALUES.has(status));
-
-  if (normalized.length === 0) return undefined;
-
-  const uniqueStatuses = [...new Set(normalized)];
-  return uniqueStatuses.length === 1 ? uniqueStatuses[0] : uniqueStatuses;
-};
 
 const normalizeLocationCodes = (codes?: string | string[]): string[] => {
   const values = Array.isArray(codes) ? codes : codes ? [codes] : [];
@@ -68,24 +41,9 @@ interface ResultsPanelProps {
   autoCollapseVersion?: number;
   libraryCode: string | string[]; // Updated to support arrays
   collectionCode: string | string[]; // Updated to support arrays
-  filterType: string;
-  // Individual search parameters instead of searchParams object
-  threshold?: string;
-  maxThreshold?: string;
-  inactiveMonths?: string;
-  yearsOld?: string;
-  createdYears?: string;
-  statusType?: FindStatusType | FindStatusType[];
-  inactiveWeeks?: string;
-  maxInactiveWeeks?: string;
-  minCharges?: string;
-  maxCharges?: string;
-  maxInactiveMonths?: string;
-  maxWeedingInactiveMonths?: string;
-  maxYearsOld?: string;
-  maxWeedingCreatedYears?: string;
-  createdMonths?: string;
-  maxCreatedMonths?: string;
+  /** Weeding filters to apply; empty when bypassed. */
+  filters: WeedingFilter[];
+  statusType?: FindStatusType[];
   author?: string;
   title?: string;
   subject?: string; // NEW: Add subject parameter
@@ -97,12 +55,7 @@ interface ResultsPanelProps {
   notAvailableAt?: string[];
   neverBorrowedAt?: string[];
   onResetSearch: () => void;
-  mode: "weeding" | "transfer" | "find";
   itemCount?: number;
-  // Bypass state props
-  isFiltersBypassed?: boolean;
-  isLibraryCollectionBypassed?: boolean;
-  isAuthorTitleBypassed?: boolean;
   /** When true, checkout history is fetched for each book when saving a crop. */
   fetchCheckoutHistoryOnSave?: boolean;
 }
@@ -115,24 +68,8 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
     autoCollapseVersion = 0,
     libraryCode,
     collectionCode,
-    filterType,
-    // NEW: Destructure individual parameters
-    threshold,
-    maxThreshold,
-    inactiveMonths,
-    yearsOld,
-    createdYears,
+    filters,
     statusType,
-    inactiveWeeks,
-    maxInactiveWeeks,
-    minCharges,
-    maxCharges,
-    maxInactiveMonths,
-    maxWeedingInactiveMonths,
-    maxYearsOld,
-    maxWeedingCreatedYears,
-    createdMonths,
-    maxCreatedMonths,
     author,
     title,
     subject, // NEW: Destructure subject parameter
@@ -144,16 +81,9 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
     notAvailableAt = [],
     neverBorrowedAt = [],
     onResetSearch,
-    mode,
-    // Destructure bypass states
-    isFiltersBypassed = false,
-    isLibraryCollectionBypassed = false,
-    isAuthorTitleBypassed = false,
     fetchCheckoutHistoryOnSave = false,
   }) => {
     const navigation = useNavigation<StackNavigationProp<RootStackParamList>>();
-
-    console.log("Component rerendered:");
 
     // Get settings context for serverless URL
     const { serverlessUrl } = useSettings();
@@ -189,23 +119,8 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
       () => ({
         libraryCode,
         collectionCode,
-        filterType,
-        threshold,
-        maxThreshold,
-        inactiveMonths,
-        yearsOld,
-        createdYears,
+        filters,
         statusType,
-        inactiveWeeks,
-        maxInactiveWeeks,
-        minCharges,
-        maxCharges,
-        maxInactiveMonths,
-        maxWeedingInactiveMonths,
-        maxYearsOld,
-        maxWeedingCreatedYears,
-        createdMonths,
-        maxCreatedMonths,
         author,
         title,
         subject,
@@ -216,11 +131,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
         excludedLibraryCodes,
         notAvailableAt,
         neverBorrowedAt,
-        mode,
         serverlessUrl,
-        isFiltersBypassed,
-        isLibraryCollectionBypassed,
-        isAuthorTitleBypassed,
         showTopItems,
         topItemsCount,
         mergeCopies,
@@ -229,23 +140,8 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
       [
         libraryCode,
         collectionCode,
-        filterType,
-        threshold,
-        maxThreshold,
-        inactiveMonths,
-        yearsOld,
-        createdYears,
+        filters,
         statusType,
-        inactiveWeeks,
-        maxInactiveWeeks,
-        minCharges,
-        maxCharges,
-        maxInactiveMonths,
-        maxWeedingInactiveMonths,
-        maxYearsOld,
-        maxWeedingCreatedYears,
-        createdMonths,
-        maxCreatedMonths,
         author,
         title,
         subject,
@@ -256,11 +152,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
         excludedLibraryCodes,
         notAvailableAt,
         neverBorrowedAt,
-        mode,
         serverlessUrl,
-        isFiltersBypassed,
-        isLibraryCollectionBypassed,
-        isAuthorTitleBypassed,
         showTopItems,
         topItemsCount,
         mergeCopies,
@@ -286,7 +178,6 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
         try {
           setLoading(true);
           setFetchError(null);
-          const parseNum = (val?: string) => parseInt(val || "0");
           const itemTypeCodes = itemType
             ? itemType
                 .split(",")
@@ -296,13 +187,10 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
 
           const excludedLibraryValues = normalizeLocationCodes([
             ...normalizeLocationCodes(excludedLibraryCodes),
-            ...(isLibraryCollectionBypassed
-              ? []
-              : normalizeLocationCodes(notAvailableAt)),
+            ...normalizeLocationCodes(notAvailableAt),
           ]);
-          const excludedPreviousLibraryValues = isLibraryCollectionBypassed
-            ? []
-            : normalizeLocationCodes(neverBorrowedAt);
+          const excludedPreviousLibraryValues =
+            normalizeLocationCodes(neverBorrowedAt);
 
           // Groups stay as GROUP_ values here; fetchItemsCount sends them as groups.
           const collectionCodes = (
@@ -311,316 +199,34 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
           const processedCollectionCode =
             collectionCodes.length > 0 ? collectionCodes : undefined;
 
-          if (mode === "weeding") {
-            console.log("Fetching weeding count with params:", {
-              libraryCode,
-              collectionCode,
-              filterType,
-              threshold,
-              maxThreshold,
-              inactiveMonths,
-              maxWeedingInactiveMonths,
-              yearsOld,
-              maxYearsOld,
-              createdYears,
-              maxWeedingCreatedYears,
-              author,
-              title,
-              subject,
-            });
+          const splitCodes = (value?: string) =>
+            (value ?? "").split(",").filter((code) => code.trim() !== "");
 
+          // Library groups and "all" values are resolved by fetchItemsCount
+          const countResponse = await fetchItemsCount(serverlessUrl, {
+            libraryCodes: Array.isArray(libraryCode)
+              ? libraryCode
+              : [libraryCode],
+            ...(processedCollectionCode && {
+              collectionCodes: processedCollectionCode,
+            }),
+            ...toRangeParams(filters),
+            ...(statusType && statusType.length > 0 && { statusType }),
+            author,
+            title,
+            subject,
+            bisacCodes: splitCodes(bisac),
+            geographyCodes: splitCodes(geography),
+            deiCodes: splitCodes(dei),
+            itemTypeCodes,
+            excludedLibraries: excludedLibraryValues,
+            excludedPreviousLibraries: excludedPreviousLibraryValues,
+          });
 
-            const weedingParams = {
-              // Handle multiple library codes
-              ...(Array.isArray(libraryCode) &&
-                libraryCode.length > 0 && {
-                  libraryCodes: libraryCode
-                    .filter((code) => code !== "ALL_LIBRARIES" && code !== "")
-                    .flatMap((code) =>
-                      code.startsWith("GROUP_")
-                        ? getLibrariesInGroup(
-                            code.replace("GROUP_", "").replace(/_/g, " "),
-                          )
-                        : [code],
-                    ),
-                }),
-              ...(typeof libraryCode === "string" &&
-                libraryCode !== "ALL_LIBRARIES" && {
-                  libraryCode,
-                }),
-              // Handle multiple collection codes
-              ...(processedCollectionCode && {
-                collectionCodes: processedCollectionCode,
-              }),
-              filterType: filterType as WeedType,
-              // Only include threshold if it has a meaningful value
-              ...(threshold &&
-                threshold !== "0" && {
-                  threshold: parseNum(threshold),
-                }),
-              // Only include maxThreshold if it has a meaningful value
-              ...(maxThreshold &&
-                maxThreshold !== "" && {
-                  maxThreshold: parseNum(maxThreshold),
-                }),
-              // Only include inactiveMonths if it has a meaningful value
-              ...(inactiveMonths &&
-                inactiveMonths !== "0" && {
-                  inactiveMonths: parseNum(inactiveMonths),
-                }),
-              // Add max inactive months for weeding dead filter
-              ...(maxWeedingInactiveMonths &&
-                maxWeedingInactiveMonths !== "" && {
-                  maxWeedingInactiveMonths: parseNum(maxWeedingInactiveMonths),
-                }),
-              // Only include yearsOld if it has a meaningful value
-              ...(yearsOld &&
-                yearsOld !== "0" && {
-                  yearsOld: parseNum(yearsOld),
-                }),
-              // Add max years old for weeding tooold filter
-              ...(maxYearsOld &&
-                maxYearsOld !== "" && {
-                  maxYearsOld: parseNum(maxYearsOld),
-                }),
-              // Include createdYears (as months) if it has a meaningful value - DOA uses months
-              ...(createdYears &&
-                createdYears !== "0" && {
-                  createdMonths: parseNum(createdYears),
-                }),
-              // Add max created months for weeding doa filter
-              ...(maxWeedingCreatedYears &&
-                maxWeedingCreatedYears !== "" && {
-                  maxCreatedMonths: parseNum(maxWeedingCreatedYears),
-                }),
-              // Add author and title parameters
-              ...(author && { author }),
-              ...(title && { title }),
-              // NEW: Add subject parameter for weeding mode
-              ...(subject && { subject }),
-              // Add BISAC filter parameter
-              ...(bisac && {
-                bisacCodes: bisac.split(",").filter((c) => c.trim() !== ""),
-              }),
-              // Add geography filter parameter
-              ...(geography && {
-                geographyCodes: geography
-                  .split(",")
-                  .filter((c) => c.trim() !== ""),
-              }),
-              // Add DEI filter parameter
-              ...(dei && {
-                deiCodes: dei.split(",").filter((c) => c.trim() !== ""),
-              }),
-              ...(itemTypeCodes.length > 0 && { itemTypeCodes }),
-              ...(excludedLibraryValues.length > 0 && {
-                excludedLibraries: [...new Set(excludedLibraryValues)],
-              }),
-              ...(excludedPreviousLibraryValues.length > 0 && {
-                excludedPreviousLibraries: excludedPreviousLibraryValues,
-              }),
-              // Statuses chosen in the Library & Collection panel
-              ...(statusType && statusType.length > 0 && { statusType }),
-              // Add doa parameter for dead on arrival filtering
-              ...(filterType === "doa" && { doa: true }),
-            };
-
-            console.log(
-              "WEEDING COUNT - Final parameters for fetchItemsCount:",
-              weedingParams,
-            );
-            console.log("WEEDING COUNT - Using serverless URL:", serverlessUrl);
-
-            // Use fetchItemsCount instead of fetchWeedingCount - NOW USES serverlessUrl from context
-            const countResponse = await fetchItemsCount(
-              serverlessUrl,
-              weedingParams,
-            );
-
-            console.log("WEEDING COUNT - Response received:", countResponse);
-
-            // Only set the total count from server response for initial display
-            if (isCurrent) setCount(countResponse.total);
-          } else if (mode === "find") {
-
-            // Keep status normalization local to the count flow so selected status
-            // values always map to a valid /count status query.
-            const apiStatusTypes = isFiltersBypassed
-              ? undefined
-              : (normalizeCountStatuses(statusType as string | string[]) ??
-                "missing");
-
-            {
-              // Use fetchItemsCount for find mode - NOW USES serverlessUrl from context
-              const findParams: any = {
-                // Handle multiple library codes
-                ...(Array.isArray(libraryCode) &&
-                  libraryCode.length > 0 && {
-                    libraryCodes: libraryCode
-                      .filter((code) => code !== "ALL_LIBRARIES" && code !== "")
-                      .flatMap((code) =>
-                        code.startsWith("GROUP_")
-                          ? getLibrariesInGroup(
-                              code.replace("GROUP_", "").replace(/_/g, " "),
-                            )
-                          : [code],
-                      ),
-                  }),
-                ...(typeof libraryCode === "string" &&
-                  libraryCode !== "ALL_LIBRARIES" && {
-                    libraryCode,
-                  }),
-                // Handle multiple collection codes
-                ...(processedCollectionCode && {
-                  collectionCodes: processedCollectionCode,
-                }),
-                // FIXED: Only include statusType if not bypassed
-                ...(apiStatusTypes && { statusType: apiStatusTypes }),
-                // FIXED: Only include filter parameters if not bypassed
-                ...(!isFiltersBypassed &&
-                  inactiveWeeks && {
-                    inactiveWeeks: parseNum(inactiveWeeks),
-                  }),
-                ...(!isFiltersBypassed &&
-                  maxInactiveWeeks && {
-                    maxInactiveWeeks: parseNum(maxInactiveWeeks),
-                  }),
-                // Add author and title parameters for find mode (respect author/title bypass)
-                ...(!isAuthorTitleBypassed && author && { author }),
-                ...(!isAuthorTitleBypassed && title && { title }),
-                // NEW: Add subject parameter for find mode
-                ...(!isAuthorTitleBypassed && subject && { subject }),
-                // Add BISAC filter parameter
-                ...(bisac && {
-                  bisacCodes: bisac
-                    .split(",")
-                    .filter((c) => c.trim() !== "" && c !== "ALL_BISAC"),
-                }),
-                // Add geography filter parameter
-                ...(geography && {
-                  geographyCodes: geography
-                    .split(",")
-                    .filter((c) => c.trim() !== "" && c !== "ALL_GEO"),
-                }),
-                // Add DEI filter parameter
-                ...(dei && {
-                  deiCodes: dei
-                    .split(",")
-                    .filter((c) => c.trim() !== "" && c !== "ALL_DEI"),
-                }),
-                ...(itemTypeCodes.length > 0 && { itemTypeCodes }),
-                ...(excludedLibraryValues.length > 0 && {
-                  excludedLibraries: [...new Set(excludedLibraryValues)],
-                }),
-                ...(excludedPreviousLibraryValues.length > 0 && {
-                  excludedPreviousLibraries: excludedPreviousLibraryValues,
-                }),
-              };
-
-              console.log(
-                "FIND COUNT - Parameters for fetchItemsCount:",
-                findParams,
-              );
-              console.log("FIND COUNT - Using serverless URL:", serverlessUrl);
-
-              const countResponse = await fetchItemsCount(
-                serverlessUrl,
-                findParams,
-              );
-
-              console.log("FIND COUNT - Response received:", countResponse);
-
-              // Only set the total count from server response for initial display
-              if (isCurrent) setCount(countResponse.total);
-            }
-          } else {
-
-            const transferParams = {
-              // Handle multiple library codes - consistent with weeding mode (use libraryCodes array)
-              ...(Array.isArray(libraryCode) &&
-                libraryCode.length > 0 && {
-                  libraryCodes: libraryCode
-                    .filter((code) => code !== "ALL_LIBRARIES" && code !== "")
-                    .flatMap((code) =>
-                      code.startsWith("GROUP_")
-                        ? getLibrariesInGroup(
-                            code.replace("GROUP_", "").replace(/_/g, " "),
-                          )
-                        : [code],
-                    ),
-                }),
-              ...(typeof libraryCode === "string" &&
-                libraryCode !== "ALL_LIBRARIES" && {
-                  libraryCode,
-                }),
-              // Handle multiple collection codes
-              ...(processedCollectionCode && {
-                collectionCodes: processedCollectionCode,
-              }),
-              ...(statusType && { statusType }),
-              minCharges: parseNum(minCharges),
-              ...(maxCharges && {
-                maxCharges: parseNum(maxCharges),
-              }),
-              inactiveMonths: parseNum(inactiveMonths),
-              ...(maxInactiveMonths && {
-                maxInactiveMonths: parseNum(maxInactiveMonths),
-              }),
-              createdMonths: parseNum(createdMonths),
-              ...(maxCreatedMonths && {
-                maxCreatedMonths: parseNum(maxCreatedMonths),
-              }),
-              ...(author && { author }),
-              ...(title && { title }),
-              ...(subject && { subject }),
-              ...(bisac && {
-                bisacCodes: bisac
-                  .split(",")
-                  .filter((c) => c.trim() !== "" && c !== "ALL_BISAC"),
-              }),
-              ...(geography && {
-                geographyCodes: geography
-                  .split(",")
-                  .filter((c) => c.trim() !== "" && c !== "ALL_GEO"),
-              }),
-              ...(dei && {
-                deiCodes: dei
-                  .split(",")
-                  .filter((c) => c.trim() !== "" && c !== "ALL_DEI"),
-              }),
-              ...(itemTypeCodes.length > 0 && { itemTypeCodes }),
-              ...(excludedLibraryValues.length > 0 && {
-                excludedLibraries: [...new Set(excludedLibraryValues)],
-              }),
-              ...(excludedPreviousLibraryValues.length > 0 && {
-                excludedPreviousLibraries: excludedPreviousLibraryValues,
-              }),
-            };
-
-            console.log(
-              "TRANSFER COUNT - Parameters for fetchItemsCount:",
-              transferParams,
-            );
-            console.log(
-              "TRANSFER COUNT - Using serverless URL:",
-              serverlessUrl,
-            );
-
-            const countResponse = await fetchItemsCount(
-              serverlessUrl,
-              transferParams,
-            );
-
-            console.log("TRANSFER COUNT - Response received:", countResponse);
-
-            if (isCurrent) setCount(countResponse.total);
-          }
+          if (isCurrent) setCount(countResponse.total);
         } catch (error) {
           if (!isCurrent) return;
-          console.error(
-            `Error in SearchPanel fetchData for ${mode} mode:`,
-            error,
-          );
+          console.error("Error fetching the results count:", error);
           setFetchError(error instanceof Error ? error.message : String(error));
           setCount(null);
           // Remove client-side count resets
@@ -636,11 +242,6 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
       };
     }, [memoizedParams]);
 
-    const getModeLabel = (mode: string) =>
-      ({ weeding: "weedable", find: "findable", transfer: "transferable" })[
-        mode
-      ] || "matching";
-
     const getCopyFilterLabel = () => {
       if (selectedCopyCounts.length === 0) return "All item counts";
       return selectedCopyCounts
@@ -648,42 +249,6 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
         .sort((a, b) => a - b)
         .map((count) => `${count} ${count === 1 ? "item" : "items"}`)
         .join(", ");
-    };
-
-    const getFilterLabel = () => {
-      if (mode === "weeding") {
-        const weedingFilterLabels: Record<string, string> = {
-          grubby: "Grubby (High Circulation)",
-          dead: "Dead (Inactive)",
-          tooold: "Too Old",
-          doa: "Dead on Arrival",
-        };
-        return weedingFilterLabels[filterType] || filterType;
-      }
-
-      if (mode === "transfer") return "Transfer Items";
-
-      const findStatusLabels: Record<string, string> = {
-        missing: "Missing Items",
-        lost: "Lost Items",
-        claimed: "Claimed Lost",
-        intransit: "In Transit",
-      };
-
-      const status = statusType || filterType;
-      if (Array.isArray(status)) {
-        return status.length === 1
-          ? findStatusLabels[status[0]] || status[0]
-          : `${status.length} Status Types`;
-      }
-      return findStatusLabels[status] || status;
-    };
-
-    // NEW: Generate results title with mode and filter information
-    const getResultsTitle = () => {
-      const modeLabel = mode.charAt(0).toUpperCase() + mode.slice(1);
-      const filterLabel = getFilterLabel();
-      return `${modeLabel} Results`;
     };
 
     // Use theme context instead of useColorScheme
@@ -773,7 +338,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
         collapsible
         expanded={showResults}
         onExpandedChange={handleExpandedChange}
-        title={getResultsTitle()}
+        title="Weeding Results"
         summary={showResults ? undefined : getPanelSummary()}
         headerActions={headerActions}
         style={{ marginVertical: 8 }}
@@ -788,23 +353,8 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
               <SearchResults
                 libraryCode={libraryCode}
                 collectionCode={collectionCode}
-                filterType={filterType}
-                threshold={threshold}
-                maxThreshold={maxThreshold}
-                inactiveMonths={inactiveMonths}
-                yearsOld={yearsOld}
-                createdYears={createdYears}
+                filters={filters}
                 statusType={statusType}
-                inactiveWeeks={inactiveWeeks}
-                maxInactiveWeeks={maxInactiveWeeks}
-                minCharges={minCharges}
-                maxCharges={maxCharges}
-                maxInactiveMonths={maxInactiveMonths}
-                maxWeedingInactiveMonths={maxWeedingInactiveMonths}
-                maxYearsOld={maxYearsOld}
-                maxWeedingCreatedYears={maxWeedingCreatedYears}
-                createdMonths={createdMonths}
-                maxCreatedMonths={maxCreatedMonths}
                 author={author}
                 title={title}
                 subject={subject}
@@ -816,7 +366,6 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
                 notAvailableAt={notAvailableAt}
                 neverBorrowedAt={neverBorrowedAt}
                 onClose={() => handleExpandedChange(false)}
-                mode={mode}
                 showTopItems={true}
                 topItemsCount={topItemsCount}
                 mergeCopies={mergeCopies}
@@ -831,7 +380,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
                     <ActivityIndicator size="small" color={colours.text} />
                     <Text style={themedStyles.loadingText}>
                       {isSearching
-                        ? `Searching for ${getModeLabel(mode)} items in '${libraryCode}'...`
+                        ? `Searching for weedable items in '${libraryCode}'...`
                         : "Loading items..."}
                     </Text>
                   </View>
@@ -842,7 +391,7 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
                     <View style={themedStyles.countTextContainer}>
                       <Text style={themedStyles.countText}>
                         {count} {count === 1 ? "result" : "results"} found (
-                        {getFilterLabel()})
+                        {describeWeedingFilters(filters) || "no filters"})
                       </Text>
                       {selectedCopyCounts.length > 0 && (
                         <Text style={themedStyles.countText}>
@@ -856,23 +405,8 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
                       <SearchResults
                         libraryCode={libraryCode}
                         collectionCode={collectionCode}
-                        filterType={filterType}
-                        threshold={threshold}
-                        maxThreshold={maxThreshold}
-                        inactiveMonths={inactiveMonths}
-                        yearsOld={yearsOld}
-                        createdYears={createdYears}
+                        filters={filters}
                         statusType={statusType}
-                        inactiveWeeks={inactiveWeeks}
-                        maxInactiveWeeks={maxInactiveWeeks}
-                        minCharges={minCharges}
-                        maxCharges={maxCharges}
-                        maxInactiveMonths={maxInactiveMonths}
-                        maxWeedingInactiveMonths={maxWeedingInactiveMonths}
-                        maxYearsOld={maxYearsOld}
-                        maxWeedingCreatedYears={maxWeedingCreatedYears}
-                        createdMonths={createdMonths}
-                        maxCreatedMonths={maxCreatedMonths}
                         author={author}
                         title={title}
                         subject={subject}
@@ -884,7 +418,6 @@ const SearchPanel: React.FC<ResultsPanelProps> = React.memo(
                         notAvailableAt={notAvailableAt}
                         neverBorrowedAt={neverBorrowedAt}
                         onClose={() => handleExpandedChange(false)}
-                        mode={mode}
                         selectedCopyCounts={selectedCopyCounts}
                         onSelectedCopyCountsChange={setSelectedCopyCounts}
                         fetchCheckoutHistoryOnSave={fetchCheckoutHistoryOnSave}

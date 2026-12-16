@@ -1,4 +1,4 @@
-import { Book, SavedCultivation } from "../types/types";
+import { Book, SavedCultivation, WeedType } from "../types/types";
 import {
   formatAvailableAt,
   formatIsOnLoan,
@@ -6,6 +6,7 @@ import {
   formatPreviouslyAt,
 } from "../utils/bookExportFields";
 import { stripLeadingCallNumberText } from "../utils/callNumber";
+import { getNamedFilters, getWeedingFilters, WeedingFilter } from "./weedingFilters";
 
 export const getStatusInfo = (item: Book) => {
   const status = item.humeLibraryData?.item_status?.toLowerCase();
@@ -274,46 +275,42 @@ const describeSummaryStatuses = (
     .map((status) => SUMMARY_STATUS_LABELS[status] ?? status)
     .join(", ");
 
+const WEEDING_SUMMARY: Record<WeedType, { label: string; unit: string }> = {
+  grubby: { label: "Grubby", unit: " checkouts" },
+  dead: { label: "Dead", unit: " mo inactive" },
+  tooold: { label: "Too Old", unit: " mo" },
+  doa: { label: "DOA", unit: " mo" },
+};
+
+const describeWeedingRange = ({ type, min, max }: WeedingFilter) =>
+  formatRange(min, max, WEEDING_SUMMARY[type].unit);
+
+/** e.g. "Grubby ≥20 checkouts + Too Old ≥60 mo"; empty with no filters. */
+export const describeWeedingFilters = (
+  filters: readonly WeedingFilter[],
+): string =>
+  getNamedFilters(filters)
+    .map((filter) =>
+      [WEEDING_SUMMARY[filter.type].label, describeWeedingRange(filter)]
+        .filter(Boolean)
+        .join(" "),
+    )
+    .join(" + ");
+
 export function buildSummary(c: SavedCultivation): string {
   const parts: string[] = [];
   const statusText = describeSummaryStatuses(c.statusType);
 
   if (c.mode === "weeding") {
-    const typeLabels: Record<string, string> = {
-      grubby: "Grubby",
-      dead: "Dead",
-      tooold: "Too Old",
-      doa: "DOA",
-    };
-    const typeLabel =
-      typeLabels[c.filterType ?? "grubby"] ?? c.filterType ?? "Grubby";
-    parts.push(typeLabel);
-    if (statusText) parts.push(statusText);
-
-    if (c.filterType === "grubby") {
-      const r = formatRange(c.threshold, c.maxThreshold, " checkouts");
-      if (r) parts.push(r);
-    } else if (c.filterType === "dead") {
-      const r = formatRange(
-        c.inactiveMonths,
-        c.maxWeedingInactiveMonths,
-        " mo inactive",
-      );
-      if (r) parts.push(r);
-    } else if (c.filterType === "tooold") {
-      const r = formatRange(
-        c.weedingCreatedMonths ?? c.yearsOld,
-        c.maxWeedingCreatedMonths ?? c.maxYearsOld,
-        " mo",
-      );
-      if (r) parts.push(r);
-    } else if (c.filterType === "doa") {
-      const r = formatRange(
-        c.weedingCreatedMonths ?? c.createdYears,
-        c.maxWeedingCreatedMonths ?? c.maxWeedingCreatedYears,
-        " mo",
-      );
-      if (r) parts.push(r);
+    const filters = getNamedFilters(getWeedingFilters(c));
+    if (filters.length === 1) {
+      parts.push(WEEDING_SUMMARY[filters[0].type].label);
+      if (statusText) parts.push(statusText);
+      const range = describeWeedingRange(filters[0]);
+      if (range) parts.push(range);
+    } else {
+      if (filters.length > 1) parts.push(describeWeedingFilters(filters));
+      if (statusText) parts.push(statusText);
     }
   } else if (c.mode === "find") {
     parts.push(statusText || "Missing");

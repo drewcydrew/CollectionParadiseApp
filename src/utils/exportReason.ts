@@ -77,6 +77,8 @@ export function rankByValue<T>(
 export type CultivationReasonInput = {
   cropType: string;
   mode: "weeding" | "find" | "transfer";
+  /** Every weeding filter. When absent, the single-filter fields below are used. */
+  weedingFilters?: readonly { type: string; min: string; max: string }[];
   filterType?: string;
   threshold?: string;
   maxThreshold?: string;
@@ -118,6 +120,27 @@ const WEEDING_LABELS: Record<string, string> = {
   doa: "DOA",
 };
 
+const WEEDING_UNITS: Record<string, string> = {
+  grubby: "checkouts",
+  dead: "months inactive",
+  tooold: "months old",
+  doa: "months old",
+};
+
+/** The single weeding filter described by the older, per-type fields. */
+const singleWeedingFilter = (input: CultivationReasonInput) => {
+  const type = input.filterType ?? "grubby";
+  const [min, max] =
+    type === "dead"
+      ? [input.inactiveMonths, input.maxWeedingInactiveMonths]
+      : type === "tooold"
+        ? [input.yearsOld, input.maxYearsOld]
+        : type === "doa"
+          ? [input.createdYears, input.maxWeedingCreatedYears]
+          : [input.threshold, input.maxThreshold];
+  return { type, min, max };
+};
+
 const STATUS_LABELS: Record<string, string> = {
   missing: "Missing",
   lost: "Lost",
@@ -141,16 +164,24 @@ const criteriaParts = (input: CultivationReasonInput, isDisplay: boolean): strin
   };
 
   if (input.mode === "weeding") {
-    const type = input.filterType ?? "grubby";
-    let range: string | null = null;
-    if (type === "grubby") range = rangeText(input.threshold, input.maxThreshold, "checkouts");
-    else if (type === "dead") range = rangeText(input.inactiveMonths, input.maxWeedingInactiveMonths, "months inactive");
-    else if (type === "tooold") range = rangeText(input.yearsOld, input.maxYearsOld, "months old");
-    else if (type === "doa") range = rangeText(input.createdYears, input.maxWeedingCreatedYears, "months old");
-    // A display search keeps the weeding filter only when a range narrows it.
-    if (!isDisplay || range) parts.push(WEEDING_LABELS[type] ?? type);
-    parts.push(...statusList(input.statusType));
-    add(range);
+    const filters = (input.weedingFilters ?? [singleWeedingFilter(input)])
+      .map(({ type, min, max }) => ({
+        type,
+        label: WEEDING_LABELS[type] ?? type,
+        range: rangeText(min, max, WEEDING_UNITS[type] ?? ""),
+      }))
+      // A display search keeps a weeding filter only when it narrows the results.
+      .filter(({ type, range }) => !isDisplay || range || (input.weedingFilters && type === "doa"));
+    const statuses = statusList(input.statusType);
+    if (filters.length === 1) {
+      parts.push(filters[0].label, ...statuses);
+      add(filters[0].range);
+    } else {
+      parts.push(
+        ...filters.map(({ label, range }) => (range ? `${label} ${range}` : label)),
+        ...statuses,
+      );
+    }
   } else if (input.mode === "find") {
     const statuses = statusList(input.statusType);
     parts.push(...(statuses.length ? statuses : ["Missing"]));

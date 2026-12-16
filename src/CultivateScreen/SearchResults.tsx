@@ -52,31 +52,21 @@ import {
   isHiddenByStatus,
   passesCopyFilter,
 } from "./cultivateUtils";
+import {
+  getNamedFilters,
+  toRangeParams,
+  WEED_TYPE_LABELS,
+  WeedingFilter,
+} from "./weedingFilters";
 import { MAX_CROP_ITEMS } from "../constants/cropLimits";
-
-type ResultsMode = "weeding" | "transfer" | "find";
 
 interface ResultsScreenProps {
   // NEW: Updated to accept arrays instead of single strings
   libraryCode: string | string[];
   collectionCode: string | string[];
-  filterType: string;
-  threshold?: string;
-  maxThreshold?: string;
-  inactiveMonths?: string;
-  yearsOld?: string;
-  createdYears?: string;
-  statusType?: FindStatusType | FindStatusType[];
-  inactiveWeeks?: string;
-  maxInactiveWeeks?: string;
-  minCharges?: string;
-  maxCharges?: string;
-  maxInactiveMonths?: string;
-  maxWeedingInactiveMonths?: string;
-  maxYearsOld?: string;
-  maxWeedingCreatedYears?: string;
-  createdMonths?: string;
-  maxCreatedMonths?: string;
+  /** Weeding filters to apply; empty when bypassed. */
+  filters: WeedingFilter[];
+  statusType?: FindStatusType[];
   author?: string;
   title?: string;
   subject?: string; // NEW: Add subject parameter
@@ -88,7 +78,6 @@ interface ResultsScreenProps {
   notAvailableAt?: string[];
   neverBorrowedAt?: string[];
   onClose: () => void;
-  mode: "weeding" | "transfer" | "find";
   /** When true, the component uses the /resultsaggregated endpoint for the selected top-items count. */
   showTopItems?: boolean;
   /** Number of title rows to request from the aggregated endpoint. */
@@ -108,23 +97,8 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     // NEW: Destructure array parameters
     libraryCode,
     collectionCode,
-    filterType,
-    threshold,
-    maxThreshold,
-    inactiveMonths,
-    yearsOld,
-    createdYears,
+    filters,
     statusType,
-    inactiveWeeks,
-    maxInactiveWeeks,
-    minCharges,
-    maxCharges,
-    createdMonths,
-    maxCreatedMonths,
-    maxInactiveMonths,
-    maxWeedingInactiveMonths,
-    maxYearsOld,
-    maxWeedingCreatedYears,
     author,
     title,
     subject, // NEW: Destructure subject parameter
@@ -136,7 +110,6 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     notAvailableAt = [],
     neverBorrowedAt = [],
     onClose,
-    mode,
     showTopItems = false,
     topItemsCount = 20,
     mergeCopies = true,
@@ -533,32 +506,16 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
               .join(" - ")
           : `${shortLibrary} - ${shortCollection}`;
         defaultName = `${displayPrefix} - ${contextPart} - ${today}`;
-      } else if (mode === "weeding") {
-        const currentFilterType = filterType || "";
-        const filterLabel =
-          currentFilterType.charAt(0).toUpperCase() +
-          currentFilterType.slice(1);
-        defaultName = `Weed ${filterLabel} - ${shortLibrary} - ${shortCollection} - ${today}`;
-      } else if (mode === "find") {
-        let statusLabel = "Items";
-        if (statusType) {
-          if (Array.isArray(statusType)) {
-            if (statusType.length === 1) {
-              statusLabel =
-                statusType[0].charAt(0).toUpperCase() + statusType[0].slice(1);
-            } else if (statusType.length > 1) {
-              statusLabel = statusType
-                .map((type) => type.charAt(0).toUpperCase() + type.slice(1))
-                .join(", ");
-            }
-          } else {
-            statusLabel =
-              statusType.charAt(0).toUpperCase() + statusType.slice(1);
-          }
-        }
-        defaultName = `Status ${statusLabel} - ${today}`;
-      } else if (mode === "transfer") {
-        defaultName = `Transfers - ${shortLibrary} - ${shortCollection} - ${today}`;
+      } else {
+        const filterLabel = getNamedFilters(filters)
+          .map((filter) => WEED_TYPE_LABELS[filter.type])
+          .join(" + ");
+        defaultName = [
+          `Weed ${filterLabel}`.trim(),
+          shortLibrary,
+          shortCollection,
+          today,
+        ].join(" - ");
       }
 
       // Only apply (Top 20)/(Grouped) suffixes in non-Display mode (Display encodes this in the prefix)
@@ -570,11 +527,9 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
           : defaultName,
       );
     }, [
-      mode,
       libraryCode,
       collectionCode,
-      filterType,
-      statusType,
+      filters,
       author,
       title,
       subject,
@@ -640,32 +595,16 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
               .join(" - ")
           : `${shortLibrary} - ${shortCollection}`;
         defaultName = `${displayPrefix} - ${contextPart} - ${today}`;
-      } else if (mode === "weeding") {
-        const currentFilterType = filterType || "";
-        const filterLabel =
-          currentFilterType.charAt(0).toUpperCase() +
-          currentFilterType.slice(1);
-        defaultName = `Weed ${filterLabel} - ${shortLibrary} - ${shortCollection} - ${today}`;
-      } else if (mode === "find") {
-        let statusLabel = "Items";
-        if (statusType) {
-          if (Array.isArray(statusType)) {
-            if (statusType.length === 1) {
-              statusLabel =
-                statusType[0].charAt(0).toUpperCase() + statusType[0].slice(1);
-            } else if (statusType.length > 1) {
-              statusLabel = statusType
-                .map((type) => type.charAt(0).toUpperCase() + type.slice(1))
-                .join(", ");
-            }
-          } else {
-            statusLabel =
-              statusType.charAt(0).toUpperCase() + statusType.slice(1);
-          }
-        }
-        defaultName = `Status ${statusLabel} - ${today}`;
-      } else if (mode === "transfer") {
-        defaultName = `Transfers - ${shortLibrary} - ${shortCollection} - ${today}`;
+      } else {
+        const filterLabel = getNamedFilters(filters)
+          .map((filter) => WEED_TYPE_LABELS[filter.type])
+          .join(" + ");
+        defaultName = [
+          `Weed ${filterLabel}`.trim(),
+          shortLibrary,
+          shortCollection,
+          today,
+        ].join(" - ");
       }
 
       setInternalListName(
@@ -676,10 +615,8 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
           : defaultName,
       );
     }, [
-      mode,
       libraryCode,
-      filterType,
-      statusType,
+      filters,
       collectionCode,
       author,
       title,
@@ -696,37 +633,16 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         title?.trim() ||
         subject?.trim()
       );
-      if (hasAuthorTitle || showTopItems) {
-        setCropType("Display");
-        return;
-      }
-      if (mode === "weeding") setCropType("Weed");
-      else if (mode === "find") setCropType("Status");
-      else setCropType("Transfer");
-    }, [mode, author, title, subject, showTopItems]);
+      setCropType(hasAuthorTitle || showTopItems ? "Display" : "Weed");
+    }, [author, title, subject, showTopItems]);
 
     // Memoize the parameters for the fetch effect
     const fetchParams = useMemo(
       () => ({
         libraryCode,
         collectionCode,
-        filterType,
-        threshold,
-        maxThreshold,
-        inactiveMonths,
-        yearsOld,
-        createdYears,
+        filters,
         statusType,
-        inactiveWeeks,
-        maxInactiveWeeks,
-        minCharges,
-        maxCharges,
-        createdMonths,
-        maxCreatedMonths,
-        maxInactiveMonths,
-        maxWeedingInactiveMonths,
-        maxYearsOld,
-        maxWeedingCreatedYears,
         author,
         title,
         subject, // NEW: Add subject to dependencies
@@ -735,7 +651,6 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         dei, // DEI filter
         itemType,
         excludedLibraries,
-        mode,
         serverlessUrl,
         showTopItems,
         topItemsCount,
@@ -745,23 +660,8 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
       [
         libraryCode,
         collectionCode,
-        filterType,
-        threshold,
-        maxThreshold,
-        inactiveMonths,
-        yearsOld,
-        createdYears,
+        filters,
         statusType,
-        inactiveWeeks,
-        maxInactiveWeeks,
-        minCharges,
-        maxCharges,
-        createdMonths,
-        maxCreatedMonths,
-        maxInactiveMonths,
-        maxWeedingInactiveMonths,
-        maxYearsOld,
-        maxWeedingCreatedYears,
         author,
         title,
         subject, // NEW: Add subject to dependency array
@@ -770,7 +670,6 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         dei, // DEI filter
         itemType,
         excludedLibraries,
-        mode,
         serverlessUrl,
         showTopItems,
         topItemsCount,
@@ -805,7 +704,10 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
           : undefined;
 
       return {
-        mode,
+        // "transfer" is the results API's name for "apply every range given". Crops keep this
+        // query for refreshing, and app versions that predate combined weeding filters
+        // would ignore the ranges under any other mode.
+        mode: "transfer",
         libraryCode: processedLibraryCode,
         collectionCode: processedCollectionCode,
         excludedLibraries: processedExcludedLibraries,
@@ -816,65 +718,10 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         geography: geography?.trim() || undefined,
         dei: dei?.trim() || undefined,
         itemType: itemType?.trim() || undefined,
-        // Weeding
-        ...(mode === "weeding" &&
-          filterType && {
-            ...(statusType && statusType.length > 0 && { status: statusType }),
-            filterType: filterType as "grubby" | "dead" | "tooold" | "doa",
-            ...(filterType === "grubby" && {
-              ...(threshold && { minCharges: parseInt(threshold) }),
-              ...(maxThreshold && { maxCharges: parseInt(maxThreshold) }),
-            }),
-            ...(filterType === "dead" && {
-              ...(inactiveMonths && {
-                inactiveMonths: parseInt(inactiveMonths),
-              }),
-              ...(maxWeedingInactiveMonths && {
-                maxInactiveMonths: parseInt(maxWeedingInactiveMonths),
-              }),
-            }),
-            ...(filterType === "tooold" && {
-              ...(yearsOld && { createdMonths: parseInt(yearsOld) }),
-              ...(maxYearsOld && {
-                maxCreatedMonths: parseInt(maxYearsOld),
-              }),
-            }),
-            ...(filterType === "doa" && {
-              ...(createdYears && {
-                createdMonths: parseInt(createdYears),
-              }),
-              ...(maxWeedingCreatedYears && {
-                maxCreatedMonths: parseInt(maxWeedingCreatedYears),
-              }),
-              doa: true,
-            }),
-          }),
+        ...(statusType && statusType.length > 0 && { status: statusType }),
+        ...toRangeParams(filters),
         top: showTopItems ? topItemsCount : undefined,
         verbose: showTopItems ? !mergeCopies : undefined,
-        // Find
-        ...(mode === "find" && {
-          status: statusType || (filterType as FindStatusType),
-          ...(inactiveWeeks && { inactiveWeeks: parseInt(inactiveWeeks) }),
-          ...(maxInactiveWeeks && {
-            maxInactiveWeeks: parseInt(maxInactiveWeeks),
-          }),
-        }),
-        // Transfer
-        ...(mode === "transfer" && {
-          ...(statusType && { status: statusType }),
-          ...(minCharges && { minCharges: parseInt(minCharges) }),
-          ...(maxCharges && { maxCharges: parseInt(maxCharges) }),
-          ...(inactiveMonths && {
-            inactiveMonths: parseInt(inactiveMonths),
-          }),
-          ...(maxInactiveMonths && {
-            maxInactiveMonths: parseInt(maxInactiveMonths),
-          }),
-          ...(createdMonths && { createdMonths: parseInt(createdMonths) }),
-          ...(maxCreatedMonths && {
-            maxCreatedMonths: parseInt(maxCreatedMonths),
-          }),
-        }),
       };
     }, [fetchParams]);
 
@@ -940,7 +787,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
           }
         } catch (error) {
           if (!isCurrent) return;
-          console.error(`Error fetching ${mode} items:`, error);
+          console.error("Error fetching weeding items:", error);
           setError(error instanceof Error ? error.message : String(error));
         } finally {
           if (isCurrent) setLoading(false);
@@ -955,19 +802,6 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
       fetchParams, // Use memoized params
       requestParams,
     ]);
-
-    const getModeLabel = (mode: ResultsMode): string => {
-      switch (mode) {
-        case "weeding":
-          return "Weeding";
-        case "transfer":
-          return "Transfer";
-        case "find":
-          return "Find";
-        default:
-          return mode;
-      }
-    };
 
     const handleItemPress = (item: Book) => {
       setSelectedItem(item);
@@ -1008,24 +842,9 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         id: "",
         name: "",
         savedAt: "",
-        mode,
-        filterType,
-        threshold,
-        maxThreshold,
-        inactiveMonths,
-        maxWeedingInactiveMonths,
-        yearsOld,
-        maxYearsOld,
-        createdYears,
-        maxWeedingCreatedYears,
+        mode: "weeding",
+        weedingFilters: filters,
         statusType,
-        inactiveWeeks,
-        maxInactiveWeeks,
-        minCharges,
-        maxCharges,
-        createdMonths,
-        maxCreatedMonths,
-        maxInactiveMonths,
       });
       const summary = [
         ...scope,
@@ -1038,7 +857,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
 
       return {
         version: 1,
-        mode,
+        mode: "weeding",
         query: requestParams,
         fetchMode: showTopItems ? "aggregated" : "lite",
         clientFilters: {
@@ -1224,31 +1043,16 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
     // columns shown on screen.
     const handleExportSpreadsheet = async () => {
       if (isExporting) return;
-      const name = cropName.trim() || `Cultivate results ${mode}`;
+      const name = cropName.trim() || "Cultivate results weeding";
       const barcodes = filteredItems
         .map((item) => item.humeLibraryData?.item_barcode?.trim())
         .filter((barcode): barcode is string => Boolean(barcode));
       // Reason column: the crop type the dialog suggests, then the search and filters.
       const reason = cultivationReason({
         cropType,
-        mode,
-        filterType,
-        threshold,
-        maxThreshold,
-        inactiveMonths,
-        maxWeedingInactiveMonths,
-        yearsOld,
-        maxYearsOld,
-        createdYears,
-        maxWeedingCreatedYears,
+        mode: "weeding",
+        weedingFilters: getNamedFilters(filters),
         statusType,
-        inactiveWeeks,
-        maxInactiveWeeks,
-        minCharges,
-        maxCharges,
-        createdMonths,
-        maxCreatedMonths,
-        maxInactiveMonths,
         author,
         title,
         subject,
@@ -1334,7 +1138,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
           <View style={themedStyles.loadingContainer}>
             <ActivityIndicator size="large" color={colours.primary} />
             <Text style={themedStyles.loadingText}>
-              Loading {mode} results...
+              Loading weeding results...
             </Text>
           </View>
         ) : error ? (
@@ -1344,7 +1148,7 @@ const SearchResults: React.FC<ResultsScreenProps> = React.memo(
         ) : filteredItems.length === 0 ? (
           <View style={themedStyles.emptyContainer}>
             <Text style={themedStyles.emptyText}>
-              No {getModeLabel(mode)} items found
+              No weeding items found
               {!isAllQuantityFiltersSelected
                 ? ` for ${getCopyFilterLabel().toLowerCase()}.`
                 : "."}

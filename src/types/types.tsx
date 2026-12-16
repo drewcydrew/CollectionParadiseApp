@@ -952,13 +952,20 @@ export interface SavedCultivation {
   maxWeedingCreatedYears?: string;
   weedingCreatedMonths?: string;
   maxWeedingCreatedMonths?: string;
+  /**
+   * Every weeding filter, in the order added. The fields above describe only the first one;
+   * saves made before filters could be combined have just those.
+   */
+  weedingFilters?: { type: WeedType; min: string; max: string }[];
 
-  // Find params
+  // Item statuses (any mode)
   statusType?: FindStatusType | FindStatusType[];
+
+  // Find params (the former Status mode; converted to weeding filters when loaded)
   inactiveWeeks?: string;
   maxInactiveWeeks?: string;
 
-  // Transfer params
+  // Transfer params (the former Transfers mode; converted to weeding filters when loaded)
   minCharges?: string;
   maxCharges?: string;
   createdMonths?: string;

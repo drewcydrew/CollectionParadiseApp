@@ -141,9 +141,6 @@ const LoadCultivationModal: React.FC<LoadCultivationModalProps> = ({
                         <Text style={themedStyles.listRowName}>
                           {item.name}
                         </Text>
-                        <Text style={themedStyles.listRowMode}>
-                          {item.mode ?? "—"}
-                        </Text>
                         <Text style={themedStyles.listRowMeta}>
                           {buildSummary(item)}
                         </Text>
@@ -211,9 +208,6 @@ const LoadCultivationModal: React.FC<LoadCultivationModalProps> = ({
                   >
                     <View style={themedStyles.listRowContent}>
                       <Text style={themedStyles.listRowName}>{item.name}</Text>
-                      <Text style={themedStyles.listRowMode}>
-                        {item.mode ?? "—"}
-                      </Text>
                       <Text style={themedStyles.listRowMeta}>
                         {buildSummary(item)}
                       </Text>
@@ -437,13 +431,6 @@ const modalStyles = (colours: typeof lightColours) =>
       fontSize: 15,
       fontWeight: "700",
       color: colours.text,
-    },
-    listRowMode: {
-      fontSize: 12,
-      color: colours.primary,
-      fontWeight: "600",
-      textTransform: "capitalize",
-      marginTop: 1,
     },
     listRowMeta: {
       fontSize: 12,

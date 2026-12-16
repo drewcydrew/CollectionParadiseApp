@@ -120,3 +120,24 @@ test("display reasons describe the search, plus any weeding range that narrows i
     "Display: top 20 titles",
   );
 });
+
+test("weeding reasons list every filter, and display reasons only those that narrow", () => {
+  const weedingFilters = [
+    { type: "grubby", min: "20", max: "" },
+    { type: "dead", min: "12", max: "24" },
+    { type: "tooold", min: "0", max: "" },
+  ];
+  assert.equal(
+    cultivationReason({ cropType: "Weed", mode: "weeding", weedingFilters, statusType: ["available"] }),
+    "Weed: Grubby 20 or more checkouts, Dead 12–24 months inactive, Too Old, Available",
+  );
+  assert.equal(
+    cultivationReason({ cropType: "Display", mode: "weeding", weedingFilters: [weedingFilters[0], weedingFilters[2]], author: "Lisa Jewell" }),
+    'Display: author "Lisa Jewell"; Grubby, 20 or more checkouts',
+  );
+  // Dead on Arrival narrows the results even with no range set
+  assert.equal(
+    cultivationReason({ cropType: "Display", mode: "weeding", weedingFilters: [{ type: "doa", min: "0", max: "" }], author: "Lisa Jewell" }),
+    'Display: author "Lisa Jewell"; DOA',
+  );
+});

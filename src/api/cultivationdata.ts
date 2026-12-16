@@ -43,32 +43,40 @@ export interface CultivationBatchWriteResponse {
 // Mapping helpers
 // ---------------------------------------------------------------------------
 
+/** The first weeding filter, in the format used before filters could be combined. */
+const buildSingleFilterParams = (c: SavedCultivation): object => {
+  switch (c.filterType) {
+    case 'grubby':
+      return { filterType: c.filterType, threshold: c.threshold, maxThreshold: c.maxThreshold };
+    case 'dead':
+      return { filterType: c.filterType, inactiveMonths: c.inactiveMonths, maxWeedingInactiveMonths: c.maxWeedingInactiveMonths };
+    case 'tooold':
+      return {
+        filterType: c.filterType,
+        weedingCreatedMonths: c.weedingCreatedMonths ?? c.yearsOld,
+        maxWeedingCreatedMonths: c.maxWeedingCreatedMonths ?? c.maxYearsOld,
+      };
+    case 'doa':
+      return {
+        filterType: c.filterType,
+        weedingCreatedMonths: c.weedingCreatedMonths ?? c.createdYears,
+        maxWeedingCreatedMonths: c.maxWeedingCreatedMonths ?? c.maxWeedingCreatedYears,
+      };
+    default:
+      return { filterType: c.filterType };
+  }
+};
+
 /**
  * Extracts mode-specific filter params from a SavedCultivation into a JSON-serialisable object.
  */
 const buildFilterParams = (c: SavedCultivation): object => {
   if (c.mode === 'weeding') {
-    // Only include the two params relevant to the active filter subtype
-    switch (c.filterType) {
-      case 'grubby':
-        return { filterType: c.filterType, threshold: c.threshold, maxThreshold: c.maxThreshold };
-      case 'dead':
-        return { filterType: c.filterType, inactiveMonths: c.inactiveMonths, maxWeedingInactiveMonths: c.maxWeedingInactiveMonths };
-      case 'tooold':
-        return {
-          filterType: c.filterType,
-          weedingCreatedMonths: c.weedingCreatedMonths ?? c.yearsOld,
-          maxWeedingCreatedMonths: c.maxWeedingCreatedMonths ?? c.maxYearsOld,
-        };
-      case 'doa':
-        return {
-          filterType: c.filterType,
-          weedingCreatedMonths: c.weedingCreatedMonths ?? c.createdYears,
-          maxWeedingCreatedMonths: c.maxWeedingCreatedMonths ?? c.maxWeedingCreatedYears,
-        };
-      default:
-        return { filterType: c.filterType };
-    }
+    return {
+      ...buildSingleFilterParams(c),
+      ...(c.weedingFilters && { weedingFilters: c.weedingFilters }),
+      ...(c.statusType && { statusType: c.statusType }),
+    };
   }
   if (c.mode === 'find') {
     return {
@@ -165,8 +173,10 @@ export const mapDatabaseCultivationToSavedCultivation = (
     maxYearsOld: filterParams.maxYearsOld,   // backward-compat with old saves
     createdYears: filterParams.createdYears, // backward-compat with old saves
     maxWeedingCreatedYears: filterParams.maxWeedingCreatedYears, // backward-compat with old saves
-    // Find params
+    weedingFilters: filterParams.weedingFilters,
+    // Item statuses (any mode)
     statusType: filterParams.statusType,
+    // Find params
     inactiveWeeks: filterParams.inactiveWeeks,
     maxInactiveWeeks: filterParams.maxInactiveWeeks,
     // Transfer params

@@ -79,9 +79,6 @@ interface FilterDefaults {
 
 // Minimal context with only filter settings
 interface SearchPreferencesContextType {
-  // Current mode (needed for display purposes)
-  currentMode: FilterMode;
-  setCurrentMode: (mode: FilterMode) => void;
   isPreferencesReady: boolean;
 
   // Filter settings functions
@@ -121,8 +118,6 @@ export const SearchPreferencesProvider = ({
 }: {
   children: ReactNode;
 }) => {
-  // Current filter mode
-  const [currentMode, setCurrentMode] = useState<FilterMode>("weeding");
   const [isPreferencesReady, setIsPreferencesReady] = useState(false);
 
   // Default filter settings - updated to use arrays for collection codes too
@@ -243,12 +238,6 @@ export const SearchPreferencesProvider = ({
           setDefaultFilterSettings(migratedDefaults);
         }
 
-        // Load current mode
-        const storedMode = await AsyncStorage.getItem("currentFilterMode");
-        if (storedMode) {
-          setCurrentMode(storedMode as FilterMode);
-        }
-
         // NEW: Load analysis panel preferences
         const analysisPrefsString = await AsyncStorage.getItem(
           "analysisPanelPreferences",
@@ -339,17 +328,7 @@ export const SearchPreferencesProvider = ({
     await saveAnalysisPanelPreferences(newPrefs);
   };
 
-  // Update the mode and save to AsyncStorage
-  const handleSetCurrentMode = (mode: FilterMode) => {
-    setCurrentMode(mode);
-    AsyncStorage.setItem("currentFilterMode", mode).catch((err) =>
-      console.error("Error saving filter mode:", err),
-    );
-  };
-
   const value: SearchPreferencesContextType = {
-    currentMode,
-    setCurrentMode: handleSetCurrentMode,
     isPreferencesReady,
     getDefaultFilterSettings,
     saveDefaultFilterSettings,
