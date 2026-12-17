@@ -82,6 +82,7 @@ import CropNotifyModal from "../GardenScreen/CropNotifyModal";
 import { NotifyRecipientUser } from "../types/types";
 import { useCropRefresh } from "../hooks/useCropRefresh";
 import { useStableCallback } from "../hooks/useStableCallback";
+import { guideDocUrl } from "../config/links";
 
 const noop = () => {};
 
@@ -406,7 +407,7 @@ const HarvestScreenDev: React.FC = () => {
 
   const handleOpenHarvestHelp = useCallback(() => {
     const url =
-      "https://collectionparadisewiki.onrender.com/docs/harvesting/harvest-screen";
+      guideDocUrl("harvesting/harvest-screen");
 
     if (Platform.OS === "web") {
       window.open(url, "_blank", "noopener,noreferrer");

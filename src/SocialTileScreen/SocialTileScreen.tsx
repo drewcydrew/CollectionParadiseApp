@@ -10,6 +10,7 @@ import Step3Covers from "./steps/Step2Covers";
 import Step5Text from "./steps/Step3Text";
 import Step7Preview from "./steps/Step5Preview";
 import Step6FreeDraw from "./steps/Step4FreeDraw";
+import { guideDocUrl } from "../config/links";
 
 // ─── Route params type ────────────────────────────────────────────────────────
 
@@ -139,7 +140,7 @@ const SocialTileScreenContent: React.FC<{ cropName?: string }> = ({
 
   const handleOpenSocialTileHelp = useCallback(() => {
     const url =
-      "https://collectionparadisewiki.onrender.com/docs/harvesting/social-tiles";
+      guideDocUrl("harvesting/social-tiles");
 
     if (Platform.OS === "web") {
       window.open(url, "_blank", "noopener,noreferrer");

@@ -53,6 +53,7 @@ import OnboardingTooltip from "../components/OnboardingTooltip";
 import { IconButton } from "../components/Button";
 import { normalizeStatuses } from "../constants/itemStatuses";
 import { useOnboarding } from "../hooks/useOnboarding";
+import { guideDocUrl } from "../config/links";
 
 type CultivatePanelKey =
   | "libraryCollection"
@@ -179,7 +180,7 @@ const CultivateScreen: React.FC<CultivateScreenProps> = ({
 
   const handleOpenCultivateHelp = useCallback(() => {
     const url =
-      "https://collectionparadisewiki.onrender.com/docs/cultivation/cultivate-screen";
+      guideDocUrl("cultivation/cultivate-screen");
 
     if (Platform.OS === "web") {
       window.open(url, "_blank", "noopener,noreferrer");

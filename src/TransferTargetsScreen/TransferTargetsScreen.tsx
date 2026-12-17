@@ -27,6 +27,7 @@ import TransferSummaryPanel, { describeCriteria } from "./TransferSummaryPanel";
 import type { TransferCriteria } from "./TransferSummaryPanel";
 import { useTransferTargetsData } from "./useTransferTargetsData";
 import { fetchTransferSuggestion } from "../api/transferTargets";
+import { guideDocUrl } from "../config/links";
 
 type NavigationProp = CompositeNavigationProp<
   BottomTabNavigationProp<TabParamList, "TransferTargets">,
@@ -288,7 +289,7 @@ const TransferTargetsScreen: React.FC<Props> = ({ navigation }) => {
   const [scrollEnabled, setScrollEnabled] = useState(true);
 
   const handleOpenHelp = useCallback(() => {
-    const url = "https://collectionparadisewiki.onrender.com/docs/cultivation/transfer-targets-screen";
+    const url = guideDocUrl("cultivation/transfer-targets-screen");
     if (Platform.OS === "web") {
       window.open(url, "_blank", "noopener,noreferrer");
       return;

@@ -34,6 +34,7 @@ import {
 } from "./targetsSharedData";
 import { usePreferences } from "../context/CultivatePreferences";
 import { IconButton } from "../components/Button";
+import { guideDocUrl } from "../config/links";
 
 // Update the navigation type
 type AnalysisTargetsScreenNavigationProp = CompositeNavigationProp<
@@ -60,7 +61,7 @@ const AnalysisTargetsScreen: React.FC<AnalysisTargetsScreenProps> = ({
 
   const handleOpenAnalysisTargetsHelp = useCallback(() => {
     const url =
-      "https://collectionparadisewiki.onrender.com/docs/analysis/targets-screen";
+      guideDocUrl("analysis/targets-screen");
 
     if (Platform.OS === "web") {
       window.open(url, "_blank", "noopener,noreferrer");

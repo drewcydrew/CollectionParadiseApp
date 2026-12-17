@@ -35,6 +35,7 @@ import OnboardingTooltip from "../components/OnboardingTooltip";
 import { useOnboarding } from "../hooks/useOnboarding";
 import AnalyzeSettings from "./AnalyzeSettings";
 import { Ionicons } from "@expo/vector-icons";
+import { guideDocUrl } from "../config/links";
 
 export type AnalyzeScreenParams = {
   editMode?: boolean;
@@ -104,7 +105,7 @@ const AnalyzeScreen: React.FC<AnalyzeScreenProps> = ({ navigation, route }) => {
 
   const handleOpenAnalyzeHelp = useCallback(() => {
     const url =
-      "https://collectionparadisewiki.onrender.com/docs/analysis/analysis-screen";
+      guideDocUrl("analysis/analysis-screen");
 
     if (Platform.OS === "web") {
       window.open(url, "_blank", "noopener,noreferrer");

@@ -15,6 +15,7 @@ import AppearanceSection from "./AppearanceSection";
 import CropRefreshSection from "./CropRefreshSection";
 import DisplayOptionsSection from "./DisplayOptionsSection";
 import FeaturesSection from "./FeaturesSection";
+import { PRIVACY_POLICY_URL } from "../config/links";
 
 const AccountSettings: React.FC = () => {
   const { colours } = useTheme();
@@ -112,7 +113,7 @@ const AccountSettings: React.FC = () => {
             title="Privacy Policy"
             subtitle="View data and privacy details"
             icon="shield-checkmark-outline"
-            url="https://collectionparadisewiki.onrender.com/docs/privacy-policy/privacy-policy"
+            url={PRIVACY_POLICY_URL}
           />
           <View style={themedStyles.rowDivider} />
           <ExternalRow

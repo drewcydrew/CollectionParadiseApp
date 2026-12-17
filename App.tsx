@@ -78,6 +78,7 @@ import { editScreenContent } from "./src/content/infoContent";
 import InfoDisplay from "./src/components/InfoDisplay";
 
 import { setLogLevel } from "firebase/firestore";
+import { guideDocUrl } from "./src/config/links";
 
 setLogLevel("error");
 
@@ -316,7 +317,7 @@ function TabNavigator() {
 
   const handleOpenGardenHelp = useCallback(() => {
     const url =
-      "https://collectionparadise.com.au/docs/tending-your-garden/garden-screen";
+      guideDocUrl("analysis/garden-screen");
 
     if (Platform.OS === "web") {
       window.open(url, "_blank", "noopener,noreferrer");
@@ -330,7 +331,7 @@ function TabNavigator() {
 
   const handleOpenAcquisitionHelp = useCallback(() => {
     const url =
-      "https://collectionparadise.com.au/docs/cultivation/acquisition";
+      guideDocUrl("cultivation/acquisition");
 
     if (Platform.OS === "web") {
       window.open(url, "_blank", "noopener,noreferrer");
@@ -344,7 +345,7 @@ function TabNavigator() {
 
   const handleOpenShelfHelp = useCallback(() => {
     const url =
-      "https://collectionparadise.com.au/docs/cultivation/physical-displays";
+      guideDocUrl("cultivation/physical-displays");
 
     if (Platform.OS === "web") {
       window.open(url, "_blank", "noopener,noreferrer");
