@@ -57,6 +57,7 @@ const SplashScreen = () => {
     <View style={themedStyles.container}>
       {Platform.OS === "web" && (
         <AppBanner
+          iosUrl="https://apps.apple.com/us/app/collection-paradise/id6743728552"
           androidUrl="https://play.google.com/apps/testing/com.drew92.librarylookup"
           androidTestersGroupUrl="https://groups.google.com/g/collections-paradise-testers"
           accentColor={colours.icon}

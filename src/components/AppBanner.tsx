@@ -11,33 +11,9 @@ import {
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
 
-// A slim "join the Android beta" line for the web app, shown only in Android
-// browsers. iPhone and iPad Safari get Apple's own Smart App Banner instead
-// (the apple-itunes-app meta tag in public/index.html), and desktop visitors
-// see nothing: the store links live in Settings.
-
-const DISMISSED_KEY = "cp.androidAppBanner.dismissed";
-
-const isAndroidBrowser = () =>
-  Platform.OS === "web" &&
-  typeof navigator !== "undefined" &&
-  /Android/i.test(navigator.userAgent);
-
-const readDismissed = () => {
-  try {
-    return localStorage.getItem(DISMISSED_KEY) === "1";
-  } catch {
-    return false;
-  }
-};
-
-const writeDismissed = () => {
-  try {
-    localStorage.setItem(DISMISSED_KEY, "1");
-  } catch {
-    // Storage unavailable (e.g. private browsing): hide for this visit only.
-  }
-};
+// A slim "get the mobile app" line for the web app. The iOS app is unlisted on
+// the App Store, so this direct link is how users install it. Closing the line
+// hides it for this visit only, so the links are there next time.
 
 const getReadableTextColor = (backgroundHex: string) => {
   const normalized = backgroundHex.replace("#", "");
@@ -58,20 +34,20 @@ const getReadableTextColor = (backgroundHex: string) => {
 };
 
 interface AppBannerProps {
+  iosUrl: string;
   androidUrl: string;
   androidTestersGroupUrl: string;
   accentColor?: string;
 }
 
 const AppBanner = ({
+  iosUrl,
   androidUrl,
   androidTestersGroupUrl,
   accentColor,
 }: AppBannerProps) => {
   const { colours, theme } = useTheme();
-  const [isVisible, setIsVisible] = useState(
-    () => isAndroidBrowser() && !readDismissed(),
-  );
+  const [isVisible, setIsVisible] = useState(Platform.OS === "web");
   const [showAndroidModal, setShowAndroidModal] = useState(false);
 
   if (!isVisible) {
@@ -87,7 +63,6 @@ const AppBanner = ({
   const primaryButtonText = getReadableTextColor(primary);
 
   const handleDismiss = () => {
-    writeDismissed();
     setIsVisible(false);
   };
 
@@ -110,22 +85,44 @@ const AppBanner = ({
         ]}
       >
         <Ionicons
-          name="logo-android"
+          name="phone-portrait-outline"
           size={16}
           color={colours.text}
           style={styles.barIcon}
         />
         <Text style={[styles.barText, { color: colours.text }]}>
-          Also on Android: join the beta
+          Get the mobile app
         </Text>
+        <TouchableOpacity
+          style={[styles.getButton, { borderColor: colours.border }]}
+          onPress={() => Linking.openURL(iosUrl)}
+          activeOpacity={0.8}
+          accessibilityRole="link"
+        >
+          <Ionicons
+            name="logo-apple"
+            size={12}
+            color={colours.text}
+            style={styles.getButtonIcon}
+          />
+          <Text style={[styles.getButtonText, { color: colours.text }]}>
+            iOS
+          </Text>
+        </TouchableOpacity>
         <TouchableOpacity
           style={[styles.getButton, { borderColor: colours.border }]}
           onPress={() => setShowAndroidModal(true)}
           activeOpacity={0.8}
           accessibilityRole="button"
         >
+          <Ionicons
+            name="logo-android"
+            size={12}
+            color={colours.text}
+            style={styles.getButtonIcon}
+          />
           <Text style={[styles.getButtonText, { color: colours.text }]}>
-            Get the app
+            Android (beta)
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -252,11 +249,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   getButton: {
+    flexDirection: "row",
+    alignItems: "center",
     paddingVertical: 5,
     paddingHorizontal: 10,
     borderRadius: 6,
     borderWidth: 1,
     marginLeft: 8,
+  },
+  getButtonIcon: {
+    marginRight: 4,
   },
   getButtonText: {
     fontSize: 12,
