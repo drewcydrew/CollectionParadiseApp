@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -6,93 +6,89 @@ import {
   StyleSheet,
   Platform,
   Linking,
-  Image,
   Modal,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "../context/ThemeContext";
 
+// A slim "join the Android beta" line for the web app, shown only in Android
+// browsers. iPhone and iPad Safari get Apple's own Smart App Banner instead
+// (the apple-itunes-app meta tag in public/index.html), and desktop visitors
+// see nothing: the store links live in Settings.
+
+const DISMISSED_KEY = "cp.androidAppBanner.dismissed";
+
+const isAndroidBrowser = () =>
+  Platform.OS === "web" &&
+  typeof navigator !== "undefined" &&
+  /Android/i.test(navigator.userAgent);
+
+const readDismissed = () => {
+  try {
+    return localStorage.getItem(DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+const writeDismissed = () => {
+  try {
+    localStorage.setItem(DISMISSED_KEY, "1");
+  } catch {
+    // Storage unavailable (e.g. private browsing): hide for this visit only.
+  }
+};
+
+const getReadableTextColor = (backgroundHex: string) => {
+  const normalized = backgroundHex.replace("#", "");
+  const full =
+    normalized.length === 3
+      ? normalized
+          .split("")
+          .map((char) => char + char)
+          .join("")
+      : normalized;
+
+  const r = Number.parseInt(full.slice(0, 2), 16);
+  const g = Number.parseInt(full.slice(2, 4), 16);
+  const b = Number.parseInt(full.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+  return luminance > 0.62 ? "#0A0A0A" : "#F2F2F2";
+};
+
 interface AppBannerProps {
-  appName: string;
-  appIcon?: any;
-  privacyPolicyUrl: string;
   androidUrl: string;
   androidTestersGroupUrl: string;
-  iosUrl: string;
-  // Optional styling props for customization
   accentColor?: string;
-  textColor?: string;
-  backgroundColor?: string;
-  borderColor?: string;
 }
 
 const AppBanner = ({
-  appName = "App Name",
-  appIcon,
-  privacyPolicyUrl,
   androidUrl,
   androidTestersGroupUrl,
-  iosUrl,
-  accentColor = "#007AFF",
-  textColor,
-  backgroundColor,
-  borderColor,
+  accentColor,
 }: AppBannerProps) => {
   const { colours, theme } = useTheme();
-  const [isSessionDismissed, setIsSessionDismissed] = useState(false);
+  const [isVisible, setIsVisible] = useState(
+    () => isAndroidBrowser() && !readDismissed(),
+  );
   const [showAndroidModal, setShowAndroidModal] = useState(false);
 
-  const getReadableTextColor = (backgroundHex: string) => {
-    const normalized = backgroundHex.replace("#", "");
-    const full =
-      normalized.length === 3
-        ? normalized
-            .split("")
-            .map((char) => char + char)
-            .join("")
-        : normalized;
+  if (!isVisible) {
+    return null;
+  }
 
-    const r = Number.parseInt(full.slice(0, 2), 16);
-    const g = Number.parseInt(full.slice(2, 4), 16);
-    const b = Number.parseInt(full.slice(4, 6), 16);
-    const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-
-    return luminance > 0.62 ? "#0A0A0A" : "#F2F2F2";
-  };
-
-  const colors = useMemo(
-    () => ({
-      primary: accentColor || colours.primary,
-      surface:
-        backgroundColor ||
-        (theme === "dark" ? colours.panelBackground : "#FFFFFF"),
-      background:
-        backgroundColor ||
-        (theme === "dark"
-          ? "rgba(255, 255, 255, 0.04)"
-          : "rgba(10, 10, 10, 0.04)"),
-      border: borderColor || colours.border,
-      text: textColor || colours.text,
-      textSecondary: textColor || colours.textSecondary,
-    }),
-    [accentColor, backgroundColor, borderColor, colours, textColor, theme],
-  );
-
+  const primary = accentColor || colours.primary;
+  const surface = theme === "dark" ? colours.panelBackground : "#FFFFFF";
+  const subtle =
+    theme === "dark" ? "rgba(255, 255, 255, 0.04)" : "rgba(10, 10, 10, 0.04)";
   const modalSurface =
-    backgroundColor ||
-    (theme === "dark" ? colours.panelBackground : colours.background);
-  const modalPrimaryText = getReadableTextColor(colors.primary);
+    theme === "dark" ? colours.panelBackground : colours.background;
+  const primaryButtonText = getReadableTextColor(primary);
 
   const handleDismiss = () => {
-    setIsSessionDismissed(true);
-  };
-
-  const handlePrivacyPolicy = () => {
-    Linking.openURL(privacyPolicyUrl);
-  };
-
-  const handleInstallAndroid = () => {
-    setShowAndroidModal(true);
+    writeDismissed();
+    setIsVisible(false);
   };
 
   const handleAndroidInstallConfirm = () => {
@@ -105,240 +101,45 @@ const AppBanner = ({
     Linking.openURL(androidTestersGroupUrl);
   };
 
-  const handleInstallIOS = () => {
-    Linking.openURL(iosUrl);
-  };
-
-  const handleJoinAndroidBeta = () => {
-    Linking.openURL(androidTestersGroupUrl);
-  };
-
-  // Don't show if session dismissed
-  if (isSessionDismissed) {
-    return null;
-  }
-
-  const renderAppIcon = () => {
-    if (appIcon) {
-      return (
-        <Image source={appIcon} style={styles.appIcon} resizeMode="cover" />
-      );
-    } else {
-      return (
-        <View
-          style={[
-            styles.iconFallback,
-            {
-              backgroundColor: colors.background,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <Ionicons name="apps-outline" size={24} color={colors.primary} />
-        </View>
-      );
-    }
-  };
-
   return (
     <>
-      <View style={styles.overlayContainer}>
-        <View
-          style={[
-            styles.container,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-            },
-          ]}
+      <View
+        style={[
+          styles.bar,
+          { backgroundColor: surface, borderBottomColor: colours.border },
+        ]}
+      >
+        <Ionicons
+          name="logo-android"
+          size={16}
+          color={colours.text}
+          style={styles.barIcon}
+        />
+        <Text style={[styles.barText, { color: colours.text }]}>
+          Also on Android: join the beta
+        </Text>
+        <TouchableOpacity
+          style={[styles.getButton, { borderColor: colours.border }]}
+          onPress={() => setShowAndroidModal(true)}
+          activeOpacity={0.8}
+          accessibilityRole="button"
         >
-          {/* Header row with icon, content, and close button */}
-          <View style={styles.headerRow}>
-            {/* App Icon */}
-            <View style={styles.iconContainer}>{renderAppIcon()}</View>
-
-            <View style={styles.content}>
-              {Platform.OS === "web" ? (
-                <>
-                  <View style={styles.headerSection}>
-                    <Text style={[styles.title, { color: colors.text }]}>
-                      {appName}
-                    </Text>
-                  </View>
-                  <Text
-                    style={[styles.message, { color: colors.textSecondary }]}
-                  >
-                    Available on mobile platforms
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <View style={styles.headerSection}>
-                    <Ionicons
-                      name="information-circle-outline"
-                      size={18}
-                      color={colors.primary}
-                      style={styles.headerIcon}
-                    />
-                    <Text style={[styles.title, { color: colors.text }]}>
-                      {appName}
-                    </Text>
-                  </View>
-                  <Text
-                    style={[styles.message, { color: colors.textSecondary }]}
-                  >
-                    Thank you for using this app! Privacy Policy and User Guide
-                    available online.
-                  </Text>
-                </>
-              )}
-            </View>
-
-            <TouchableOpacity
-              style={[
-                styles.closeButton,
-                {
-                  backgroundColor: colors.background,
-                  borderColor: colors.border,
-                },
-              ]}
-              onPress={handleDismiss}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="close" size={18} color={colors.text} />
-            </TouchableOpacity>
-          </View>
-
-          {/* Full-width button row */}
-          {Platform.OS === "web" ? (
-            <View style={styles.fullWidthButtonContainer}>
-              <TouchableOpacity
-                style={[
-                  styles.mobileLinkButton,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor: colors.background,
-                  },
-                ]}
-                onPress={handleInstallAndroid}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name="logo-android"
-                  size={12}
-                  color={colors.text}
-                  style={styles.buttonIcon}
-                />
-                <Text
-                  style={[styles.mobileLinkButtonText, { color: colors.text }]}
-                >
-                  Android
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.mobileLinkButton,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor: colors.background,
-                  },
-                ]}
-                onPress={handleInstallIOS}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name="logo-apple"
-                  size={12}
-                  color={colors.text}
-                  style={styles.buttonIcon}
-                />
-                <Text
-                  style={[styles.mobileLinkButtonText, { color: colors.text }]}
-                >
-                  iOS
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.mobileLinkButton,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor: colors.background,
-                  },
-                ]}
-                onPress={handleJoinAndroidBeta}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name="people-outline"
-                  size={12}
-                  color={colors.text}
-                  style={styles.buttonIcon}
-                />
-                <Text
-                  style={[styles.mobileLinkButtonText, { color: colors.text }]}
-                >
-                  Beta
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  styles.mobileLinkButton,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor: colors.background,
-                  },
-                ]}
-                onPress={handlePrivacyPolicy}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name="document-text-outline"
-                  size={12}
-                  color={colors.text}
-                  style={styles.buttonIcon}
-                />
-                <Text
-                  style={[styles.mobileLinkButtonText, { color: colors.text }]}
-                >
-                  Policy
-                </Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={styles.fullWidthButtonContainer}>
-              <TouchableOpacity
-                style={[
-                  styles.mobileLinkButton,
-                  {
-                    borderColor: colors.border,
-                    backgroundColor: colors.background,
-                  },
-                ]}
-                onPress={handlePrivacyPolicy}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name="document-text-outline"
-                  size={12}
-                  color={colors.text}
-                  style={styles.buttonIcon}
-                />
-                <Text
-                  style={[styles.mobileLinkButtonText, { color: colors.text }]}
-                >
-                  Privacy Policy / User Guide
-                </Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
+          <Text style={[styles.getButtonText, { color: colours.text }]}>
+            Get the app
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.closeButton}
+          onPress={handleDismiss}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss"
+        >
+          <Ionicons name="close" size={18} color={colours.text} />
+        </TouchableOpacity>
       </View>
 
-      {/* Android Beta Warning Modal */}
+      {/* Android beta: installing needs the testers group joined first */}
       <Modal
         visible={showAndroidModal}
         transparent={true}
@@ -349,48 +150,42 @@ const AppBanner = ({
           <View
             style={[
               styles.modalContainer,
-              {
-                backgroundColor: modalSurface,
-                borderColor: colors.border,
-              },
+              { backgroundColor: modalSurface, borderColor: colours.border },
             ]}
           >
             <View style={styles.modalHeader}>
               <Ionicons
                 name="warning-outline"
                 size={24}
-                color={colors.primary}
+                color={primary}
                 style={styles.modalIcon}
               />
-              <Text style={[styles.modalTitle, { color: colors.text }]}>
+              <Text style={[styles.modalTitle, { color: colours.text }]}>
                 Beta Access Required
               </Text>
             </View>
 
             <Text
-              style={[styles.modalMessage, { color: colors.textSecondary }]}
+              style={[styles.modalMessage, { color: colours.textSecondary }]}
             >
               To install the Android app, you must first join the beta testing
               group.
             </Text>
 
-            <Text style={[styles.modalQuestion, { color: colors.text }]}>
+            <Text style={[styles.modalQuestion, { color: colours.text }]}>
               Have you already joined the beta testing group?
             </Text>
 
             <View style={styles.modalButtonContainer}>
               <TouchableOpacity
-                style={[
-                  styles.modalPrimaryButton,
-                  { backgroundColor: colors.primary },
-                ]}
+                style={[styles.modalPrimaryButton, { backgroundColor: primary }]}
                 onPress={handleAndroidInstallConfirm}
                 activeOpacity={0.8}
               >
                 <Text
                   style={[
                     styles.modalPrimaryButtonText,
-                    { color: modalPrimaryText },
+                    { color: primaryButtonText },
                   ]}
                 >
                   Yes, Install App
@@ -400,10 +195,7 @@ const AppBanner = ({
               <TouchableOpacity
                 style={[
                   styles.modalSecondaryButton,
-                  {
-                    backgroundColor: colors.background,
-                    borderColor: colors.border,
-                  },
+                  { backgroundColor: subtle, borderColor: colours.border },
                 ]}
                 onPress={handleJoinBetaGroup}
                 activeOpacity={0.8}
@@ -411,7 +203,7 @@ const AppBanner = ({
                 <Text
                   style={[
                     styles.modalSecondaryButtonText,
-                    { color: colors.text },
+                    { color: colours.text },
                   ]}
                 >
                   No, Join Group
@@ -421,7 +213,7 @@ const AppBanner = ({
               <TouchableOpacity
                 style={[
                   styles.modalCancelButton,
-                  { borderColor: colors.border },
+                  { borderColor: colours.border },
                 ]}
                 onPress={() => setShowAndroidModal(false)}
                 activeOpacity={0.8}
@@ -429,7 +221,7 @@ const AppBanner = ({
                 <Text
                   style={[
                     styles.modalCancelButtonText,
-                    { color: colors.textSecondary },
+                    { color: colours.textSecondary },
                   ]}
                 >
                   Cancel
@@ -444,119 +236,38 @@ const AppBanner = ({
 };
 
 const styles = StyleSheet.create({
-  overlayContainer: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 1000,
-    paddingTop: Platform.OS === "ios" ? 44 : 24,
-  },
-  container: {
-    marginHorizontal: 8,
-    marginVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-    ...(Platform.OS === "web"
-      ? {
-          boxShadow: "0 1px 2px rgba(0, 0, 0, 0.1)",
-        }
-      : {
-          // Minimal shadow for subtlety
-          shadowColor: "#000",
-          shadowOffset: { width: 0, height: 1 },
-          shadowOpacity: 0.1,
-          shadowRadius: 2,
-        }),
-    elevation: 2,
-  },
-  headerRow: {
+  bar: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-  },
-  iconContainer: {
-    padding: 10,
-    paddingRight: 6,
-  },
-  appIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 6,
-  },
-  iconFallback: {
-    width: 32,
-    height: 32,
-    borderRadius: 6,
     alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
+    paddingVertical: 6,
+    paddingLeft: 12,
+    paddingRight: 4,
+    borderBottomWidth: 1,
   },
-  content: {
+  barIcon: {
+    marginRight: 8,
+  },
+  barText: {
     flex: 1,
-    padding: 10,
-    paddingLeft: 6,
-  },
-  headerSection: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginBottom: 4,
-  },
-  headerIcon: {
-    marginRight: 6,
-  },
-  title: {
     fontSize: 13,
-    fontWeight: "500",
   },
-  message: {
-    fontSize: 11,
-    lineHeight: 14,
-    marginBottom: 6,
-  },
-  fullWidthButtonContainer: {
-    flexDirection: "row",
+  getButton: {
+    paddingVertical: 5,
     paddingHorizontal: 10,
-    paddingBottom: 10,
-    gap: 6,
-  },
-  mobileButton: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 6,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  mobileLinkButton: {
-    flex: 1,
-    paddingVertical: 8,
     borderRadius: 6,
     borderWidth: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    marginLeft: 8,
   },
-  mobileButtonText: {
-    color: "#fff",
-    fontSize: 10,
+  getButtonText: {
+    fontSize: 12,
     fontWeight: "500",
-  },
-  mobileLinkButtonText: {
-    fontSize: 10,
-    fontWeight: "400",
-  },
-  buttonIcon: {
-    marginRight: 3,
   },
   closeButton: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 32,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
-    margin: 6,
-    borderWidth: 1,
+    marginLeft: 2,
   },
   // Modal styles
   modalOverlay: {
@@ -605,7 +316,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   modalPrimaryButtonText: {
-    color: "#fff",
     fontSize: 16,
     fontWeight: "600",
   },

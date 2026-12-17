@@ -19,7 +19,6 @@ import { Shovel } from "phosphor-react-native";
 import { useSavedCrops } from "../context/SavedCrops";
 import { useTheme } from "../context/ThemeContext";
 import AppBanner from "../components/AppBanner";
-import { PRIVACY_POLICY_URL } from "../config/links";
 
 type SplashScreenNavigationProp = StackNavigationProp<RootStackParamList>;
 
@@ -58,16 +57,9 @@ const SplashScreen = () => {
     <View style={themedStyles.container}>
       {Platform.OS === "web" && (
         <AppBanner
-          appName="Collection Paradise"
-          appIcon={require("../../assets/logonew.png")}
-          privacyPolicyUrl={PRIVACY_POLICY_URL}
           androidUrl="https://play.google.com/apps/testing/com.drew92.librarylookup"
           androidTestersGroupUrl="https://groups.google.com/g/collections-paradise-testers"
-          iosUrl="https://apps.apple.com/us/app/collection-paradise/id6743728552"
           accentColor={colours.icon}
-          textColor={colours.text}
-          backgroundColor={colours.background}
-          borderColor={colours.border}
         />
       )}
 
