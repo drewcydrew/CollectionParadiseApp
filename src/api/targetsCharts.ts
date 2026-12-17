@@ -73,6 +73,10 @@ export interface FetchTargetsChartsParams {
   libraryCode?: string;
   collectionCode?: string;
   status?: string;
+  /** Comma-separated BISAC headings; one value is a partial match. */
+  bisac?: string;
+  /** Comma-separated DEI categories; one value is a partial match. */
+  dei?: string;
   signal?: AbortSignal;
 }
 
@@ -80,7 +84,7 @@ export const fetchTargetsCharts = async (
   serverlessUrl: string,
   params: FetchTargetsChartsParams,
 ): Promise<TargetsChartsResponse> => {
-  const { chartType, libraryCode, collectionCode, status, signal } = params;
+  const { chartType, libraryCode, collectionCode, status, bisac, dei, signal } = params;
 
   let url = `${serverlessUrl}/targets-charts?chartType=${encodeURIComponent(chartType)}&`;
 
@@ -93,6 +97,12 @@ export const fetchTargetsCharts = async (
   }
   if (status) {
     url += `status=${encodeURIComponent(status)}&`;
+  }
+  if (bisac) {
+    url += `bisac=${encodeURIComponent(bisac)}&`;
+  }
+  if (dei) {
+    url += `dei=${encodeURIComponent(dei)}&`;
   }
 
   console.log(`[targets-charts] ${chartType} request URL:`, url);

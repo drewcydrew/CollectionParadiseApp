@@ -74,11 +74,16 @@ export const fetchCultivationBooks = async (
 ): Promise<Book[]> => {
   if (cultivation.kind === "target") {
     const { targetQuery, fetchCheckoutHistory } = cultivation;
+    // BISAC and DEI narrowing the crop was saved with (absent on older crops).
+    const categoryFilters = {
+      ...(targetQuery.bisac ? { bisac: targetQuery.bisac } : {}),
+      ...(targetQuery.dei ? { dei: targetQuery.dei } : {}),
+    };
     const matching = await fetchMetricCropBooksByTarget(
       targetQuery.metricType,
       splitCodes(targetQuery.libraryCode),
       splitCodes(targetQuery.collectionCode),
-      (params) => fetchResultsByTarget(serverlessUrl, params),
+      (params) => fetchResultsByTarget(serverlessUrl, { ...params, ...categoryFilters }),
       (barcodes) => fetchResultsByBarcodes(serverlessUrl, barcodes, true),
     );
     return prepareBooksForCropSave(serverlessUrl, matching, {

@@ -16,7 +16,7 @@ import {
 } from "./targetsScoreUtils";
 import type { CollectionGaugeSummary, HealthyItemsSummary } from "./targetsScoreUtils";
 import type { SummaryChartType, TargetDataState } from "./targetsSharedData";
-import { SUMMARY_CHART_TYPES } from "./targetsSharedData";
+import { SUMMARY_CHART_TYPES, describeCategoryFilters } from "./targetsSharedData";
 import { NO_COLLECTIONS, resolveUnhealthySelection } from "./unhealthyCascade";
 import { useMetricCropSave } from "./useMetricCropSave";
 import { useSummaryFilters } from "./useSummaryFilters";
@@ -77,6 +77,10 @@ type Props = {
   libraryCode?: string | string[];
   collectionCode?: string | string[];
   isLibraryCollectionBypassed?: boolean;
+  /** Comma-separated BISAC headings the data was loaded with; Save narrows its items the same way. */
+  bisac?: string;
+  /** Comma-separated DEI categories the data was loaded with; Save narrows its items the same way. */
+  dei?: string;
   /** Refetches the per-metric detail chart that sits below the summary, e.g. after a target is saved. */
   detailRefreshers?: Partial<Record<SummaryChartType, () => void>>;
   /** Overrides COLLECTION_TOTALS_ONLY for this render. */
@@ -140,6 +144,8 @@ const TargetsSummaryChart: React.FC<Props> = ({
   libraryCode = "",
   collectionCode = "ALL",
   isLibraryCollectionBypassed = false,
+  bisac,
+  dei,
   detailRefreshers,
   collectionTotalsOnly = COLLECTION_TOTALS_ONLY,
 }) => {
@@ -320,6 +326,7 @@ const TargetsSummaryChart: React.FC<Props> = ({
         ...(scope.error ? { scopeError: scope.error } : {}),
         ...(scope.error ? {} : { scopeSummary: describeCropFor(metrics, scope, true) }),
         customData: healthyItems.data,
+        ...(bisac || dei ? { categoryFilters: { ...(bisac ? { bisac } : {}), ...(dei ? { dei } : {}) } } : {}),
       },
     );
   };
@@ -342,11 +349,14 @@ const TargetsSummaryChart: React.FC<Props> = ({
     const scope = resolveCropScope(fallback);
     return scope.error ? null : describeCropFor(metrics, scope, false);
   };
-  const metricSummary = allMetricsSelected
+  const attributeSummary = allMetricsSelected
     ? "All health attributes"
     : selectedMetrics.length === 1
       ? LABELS[selectedMetrics[0]]
       : `${selectedMetrics.length} health attributes`;
+  // Shows that every number is narrowed to the chosen BISAC and DEI categories.
+  const categorySummary = describeCategoryFilters({ bisac, dei });
+  const metricSummary = categorySummary ? `${attributeSummary} · ${categorySummary}` : attributeSummary;
   const summary = useMemo<HealthyItemsSummary>(() => healthyItems.data
     ? buildHealthyItemsSummary(healthyItems.data, libraries, collections, selectedMetrics)
     : { libraries: [], collections: [], metrics: [] },

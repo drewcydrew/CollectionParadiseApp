@@ -296,6 +296,49 @@ test("crops from a match-any search refresh with that search", async () => {
   }
 });
 
+test("target crops refresh with the BISAC and DEI filters they were saved with", async () => {
+  const requests = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    requests.push(new URL(url));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => String(url).includes("results-by-target")
+        ? { barcodes: ["A"], items: [{ barcode: "A", metrics: ["dead"] }], isLimited: false }
+        : [{ item_barcode: "A", catalog_title: "Title A", item_status: "IN" }],
+    };
+  };
+  const cultivation = {
+    version: 1,
+    kind: "target",
+    fetchCheckoutHistory: false,
+    summary: "",
+    targetQuery: { metricType: ["dead"], libraryCode: "L", bisac: "FICTION,HISTORY", dei: "Disability" },
+    createdAt: NOW,
+    lastRefreshedAt: NOW,
+  };
+
+  try {
+    await runCultivationRefresh("http://x", cultivation, () => [book("A")]).catch(() => {});
+    const target = requests.find((request) => request.pathname === "/results-by-target");
+    assert.ok(target, "results-by-target was requested");
+    assert.equal(target.searchParams.get("libraryCode"), "L");
+    assert.equal(target.searchParams.get("bisac"), "FICTION,HISTORY");
+    assert.equal(target.searchParams.get("dei"), "Disability");
+
+    // Crops saved before category filters existed refresh without them.
+    requests.length = 0;
+    const { bisac: _bisac, dei: _dei, ...olderQuery } = cultivation.targetQuery;
+    await runCultivationRefresh("http://x", { ...cultivation, targetQuery: olderQuery }, () => [book("A")]).catch(() => {});
+    const olderTarget = requests.find((request) => request.pathname === "/results-by-target");
+    assert.equal(olderTarget.searchParams.has("bisac"), false);
+    assert.equal(olderTarget.searchParams.has("dei"), false);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test("describeRefreshChange returns null when the book count is unchanged", () => {
   assert.equal(
     describeRefreshChange({ added: 0, removed: 0, kept: 5, total: 5 }),

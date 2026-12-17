@@ -56,6 +56,10 @@ export type ResultsByTargetParams = {
   metricType: HealthyItemsMetricKey[];
   libraryCode?: string;
   collectionCode?: string;
+  /** Comma-separated BISAC headings, as sent to targets-charts. */
+  bisac?: string;
+  /** Comma-separated DEI categories, as sent to targets-charts. */
+  dei?: string;
   /** Raise the server's default 5,000-row cap (exports only; the server clamps it to 50,000). */
   limit?: number;
 };
@@ -632,6 +636,8 @@ export const fetchResultsByTarget = async (
   const query = new URLSearchParams({ metricType: params.metricType.join(',') });
   if (params.libraryCode) query.set('libraryCode', params.libraryCode);
   if (params.collectionCode) query.set('collectionCode', params.collectionCode);
+  if (params.bisac) query.set('bisac', params.bisac);
+  if (params.dei) query.set('dei', params.dei);
   if (params.limit !== undefined) query.set('limit', String(params.limit));
 
   const url = `${serverlessUrl}/results-by-target?${query.toString()}`;

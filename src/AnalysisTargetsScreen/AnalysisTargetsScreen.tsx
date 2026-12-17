@@ -26,7 +26,12 @@ import { lightColours } from "../styles/colours";
 import TargetsSummaryChart from "./TargetsSummaryChart";
 import { useSummaryTargetsData } from "./useSummaryTargetsData";
 import { useSettings } from "../context/EndpointSettings";
-import { processCollectionCode, processLibraryCode } from "./targetsSharedData";
+import {
+  processBisacCode,
+  processCollectionCode,
+  processDeiCode,
+  processLibraryCode,
+} from "./targetsSharedData";
 import { usePreferences } from "../context/CultivatePreferences";
 import { IconButton } from "../components/Button";
 
@@ -94,14 +99,25 @@ const AnalysisTargetsScreen: React.FC<AnalysisTargetsScreenProps> = ({
     collectionCode,
     isLibraryCollectionBypassed,
     isFocused,
+    bisacCode,
+    deiCode,
   );
   const { serverlessUrl } = useSettings();
+  // BISAC and DEI narrow every targets query; the bypass drops them, as in Cultivate.
+  const effectiveBisac = isLibraryCollectionBypassed
+    ? undefined
+    : processBisacCode(bisacCode);
+  const effectiveDei = isLibraryCollectionBypassed
+    ? undefined
+    : processDeiCode(deiCode);
   const summaryScope = JSON.stringify([
     serverlessUrl,
     isLibraryCollectionBypassed ? undefined : processLibraryCode(libraryCode),
     isLibraryCollectionBypassed
       ? undefined
       : processCollectionCode(collectionCode),
+    effectiveBisac,
+    effectiveDei,
   ]);
 
   // Handle keyboard dismiss to fix layout issues
@@ -268,6 +284,8 @@ const AnalysisTargetsScreen: React.FC<AnalysisTargetsScreenProps> = ({
           libraryCode={libraryCode}
           collectionCode={collectionCode}
           isLibraryCollectionBypassed={isLibraryCollectionBypassed}
+          bisac={effectiveBisac}
+          dei={effectiveDei}
           detailRefreshers={{
             grubby: summaryTargetsData.charts.grubby.refresh,
             age: summaryTargetsData.charts.age.refresh,

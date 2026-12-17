@@ -33,3 +33,27 @@ export const processCollectionCode = (code: string | string[] | undefined): stri
   const filtered = arr.filter((c) => c !== "ALL" && c !== "");
   return filtered.length ? filtered.join(",") : undefined;
 };
+
+/** BISAC and DEI narrowing applied to every targets query, as comma-separated values. */
+export type CategoryFilters = { bisac?: string; dei?: string };
+
+const processCategoryCode = (code: string | string[] | undefined, allValue: string): string | undefined => {
+  if (!code) return undefined;
+  const arr = Array.isArray(code) ? code : [code];
+  const filtered = arr.filter((c) => c !== allValue && c !== "");
+  return filtered.length ? filtered.join(",") : undefined;
+};
+
+export const processBisacCode = (code: string | string[] | undefined): string | undefined =>
+  processCategoryCode(code, "ALL_BISAC");
+
+export const processDeiCode = (code: string | string[] | undefined): string | undefined =>
+  processCategoryCode(code, "ALL_DEI");
+
+/** Readable text for the active category filters, e.g. "BISAC: FICTION · DEI: Disability", or null when none. */
+export const describeCategoryFilters = ({ bisac, dei }: CategoryFilters): string | null => {
+  const parts: string[] = [];
+  if (bisac) parts.push(`BISAC: ${bisac.split(",").join(", ")}`);
+  if (dei) parts.push(`DEI: ${dei.split(",").join(", ")}`);
+  return parts.length ? parts.join(" · ") : null;
+};

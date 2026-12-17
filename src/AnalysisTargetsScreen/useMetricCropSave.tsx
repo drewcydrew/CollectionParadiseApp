@@ -12,7 +12,8 @@ import SaveCropModal from "../components/SaveCropModal";
 import { HEALTH_CROP_TYPE } from "../utils/cropType";
 import { healthReasonText } from "../utils/exportReason";
 import type { TargetsChartsResponse } from "../api/targetsCharts";
-import type { SummaryChartType } from "./targetsSharedData";
+import type { CategoryFilters, SummaryChartType } from "./targetsSharedData";
+import { describeCategoryFilters } from "./targetsSharedData";
 import CustomCropThresholdPicker, { type CustomCropSelection } from "./CustomCropThresholdPicker";
 import { METRIC_VALUE_UNITS } from "./MetricEditor";
 import { getScopeMetricValue } from "./targetsScoreUtils";
@@ -49,6 +50,8 @@ type TargetCropOptions = Pick<Options, "modalTitle" | "cropLimitReason"> & {
   scopeSummary?: string;
   /** Chart data for the summary. Enables the "Create custom" option for a single attribute. */
   customData?: TargetsChartsResponse | null;
+  /** BISAC and DEI narrowing the summary was loaded with; the saved items are narrowed the same way. */
+  categoryFilters?: CategoryFilters;
 };
 
 const METRIC_LABELS: Record<SummaryChartType, string> = {
@@ -62,21 +65,32 @@ const buildTargetCultivation = (selection: {
   metrics: SummaryChartType[];
   libraries: string[];
   collections: string[];
-}): TargetCropCultivation => {
+}, categoryFilters: CategoryFilters): TargetCropCultivation => {
   const now = new Date().toISOString();
   const summaryParts = [`Attributes: ${selection.metrics.map((metric) => METRIC_LABELS[metric]).join(", ")}`];
   if (selection.libraries.length) summaryParts.push(`Libraries: ${selection.libraries.join(", ")}`);
   if (selection.collections.length) summaryParts.push(`Collections: ${selection.collections.join(", ")}`);
+  const categoryText = describeCategoryFilters(categoryFilters);
+  if (categoryText) summaryParts.push(categoryText);
   return {
     version: 1,
     kind: "target",
     fetchCheckoutHistory: true,
     summary: summaryParts.join(" — "),
-    targetQuery: getMetricCropTargetParams(selection.metrics, selection.libraries, selection.collections),
+    targetQuery: {
+      ...getMetricCropTargetParams(selection.metrics, selection.libraries, selection.collections),
+      ...withCategoryFilters(categoryFilters),
+    },
     createdAt: now,
     lastRefreshedAt: now,
   };
 };
+
+/** Only the filters that are set, so requests and stored queries carry no empty keys. */
+const withCategoryFilters = ({ bisac, dei }: CategoryFilters): CategoryFilters => ({
+  ...(bisac ? { bisac } : {}),
+  ...(dei ? { dei } : {}),
+});
 
 export const useMetricCropSave = () => {
   const { serverlessUrl } = useSettings();
@@ -103,6 +117,7 @@ export const useMetricCropSave = () => {
     collections: string[];
   } | null>(null);
   const [customData, setCustomData] = useState<TargetsChartsResponse | null>(null);
+  const [categoryFilters, setCategoryFilters] = useState<CategoryFilters>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [scopeSummary, setScopeSummary] = useState<string | null>(null);
   const [customSelection, setCustomSelection] = useState<CustomCropSelection | null>(null);
@@ -143,6 +158,7 @@ export const useMetricCropSave = () => {
     setCustomSelection(null);
     setCustomScope(null);
     setCustomData(null);
+    setCategoryFilters({});
     autoCustomNameRef.current = null;
     try {
       setCropPairs(getMetricCropPairs(metric, data, libraries, collections));
@@ -176,6 +192,7 @@ export const useMetricCropSave = () => {
     setCustomSelection(null);
     autoCustomNameRef.current = null;
     setCustomData(options.scopeError ? null : options.customData ?? null);
+    setCategoryFilters(withCategoryFilters(options.categoryFilters ?? {}));
     setCustomScope({
       metrics: [...metrics],
       libraries: [...libraries],
@@ -268,7 +285,7 @@ export const useMetricCropSave = () => {
     setCropPhase("fetching");
     try {
       const targetCultivation = !customActive && targetCropSelection
-        ? buildTargetCultivation(targetCropSelection)
+        ? buildTargetCultivation(targetCropSelection, categoryFilters)
         : undefined;
       const dependencies = {
         hydrate: (barcodes: string[]) => fetchResultsByBarcodes(serverlessUrl, barcodes, true),
@@ -294,12 +311,12 @@ export const useMetricCropSave = () => {
             targetCropSelection.collections,
             {
               ...dependencies,
-              fetchByTarget: (params) => fetchResultsByTarget(serverlessUrl, params),
+              fetchByTarget: (params) => fetchResultsByTarget(serverlessUrl, { ...params, ...categoryFilters }),
             },
           )
         : await createMetricCrop(customActive ? buildCustomPairs() : cropPairs ?? [], {
             ...dependencies,
-            fetchLite: (params) => fetchResultsLite(serverlessUrl, params),
+            fetchLite: (params) => fetchResultsLite(serverlessUrl, { ...params, ...categoryFilters }),
           });
       setModalVisible(false);
       try {
@@ -341,14 +358,14 @@ export const useMetricCropSave = () => {
           targetCropSelection.metrics,
           targetCropSelection.libraries,
           targetCropSelection.collections,
-          (params) => fetchResultsByTarget(serverlessUrl, params),
+          (params) => fetchResultsByTarget(serverlessUrl, { ...params, ...categoryFilters }),
           MAX_EXPORT_ITEMS,
           "export",
         );
       } else {
         collected = await collectPairBarcodes(
           customActive ? buildCustomPairs(true) : cropPairs ?? [],
-          (params) => fetchResultsLite(serverlessUrl, params),
+          (params) => fetchResultsLite(serverlessUrl, { ...params, ...categoryFilters }),
           MAX_EXPORT_ITEMS,
           "export",
         );

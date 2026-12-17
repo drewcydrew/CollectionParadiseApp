@@ -186,6 +186,7 @@ Module._load = function (request, parent, isMain) {
   return originalLoad.call(this, request, parent, isMain);
 };
 const { useSummaryTargetsData, SCOPE_DEBOUNCE_MS, STALE_AFTER_MS } = require("./useSummaryTargetsData.ts");
+const { processBisacCode, processDeiCode, describeCategoryFilters } = require("./targetsSharedData.ts");
 const Summary = require("./TargetsSummaryChart.tsx").default;
 const { useAnimatedGaugeValues } = require("./useAnimatedGaugeValues.ts");
 Module._load = originalLoad;
@@ -776,6 +777,54 @@ test("summary requests fetch healthyitems first and retain detailed charts with 
   await act(async () => root.unmount());
   assert.equal(requests[24].params.signal.aborted, true);
   endpoint = "server";
+});
+
+test("BISAC and DEI selections narrow every summary request and change the scope", async () => {
+  const requests = [];
+  requestHandler = (server, params) => new Promise((resolve, reject) => requests.push({ server, params, resolve, reject }));
+  const Harness = ({ bisac = ["ALL_BISAC"], dei = ["ALL_DEI"], bypass = false }) => {
+    useSummaryTargetsData("A", "ALL", bypass, true, bisac, dei);
+    return null;
+  };
+  const root = createRoot(document.getElementById("root"));
+  await act(async () => root.render(React.createElement(Harness)));
+  assert.equal(requests.length, 5);
+  assert.ok(requests.every((request) => request.params.bisac === undefined && request.params.dei === undefined),
+    "the All options send no filter");
+
+  await act(async () => root.render(React.createElement(Harness, { bisac: ["FAMILY & RELATIONSHIPS"] })));
+  await flushScopeDebounce();
+  assert.equal(requests.length, 10, "a BISAC change refetches every chart");
+  assert.deepEqual(requests.slice(5).map((request) => request.params.chartType), hookChartTypes);
+  assert.ok(requests.slice(5).every((request) =>
+    request.params.bisac === "FAMILY & RELATIONSHIPS" && request.params.dei === undefined));
+
+  await act(async () => root.render(React.createElement(Harness, {
+    bisac: ["ALL_BISAC", "FICTION", "HISTORY"],
+    dei: ["Disability"],
+  })));
+  await flushScopeDebounce();
+  assert.equal(requests.length, 15);
+  assert.ok(requests.slice(10).every((request) =>
+    request.params.bisac === "FICTION,HISTORY" && request.params.dei === "Disability"));
+
+  await act(async () => root.render(React.createElement(Harness, { bisac: ["FICTION"], dei: ["Disability"], bypass: true })));
+  await flushScopeDebounce();
+  assert.equal(requests.length, 20);
+  assert.ok(requests.slice(15).every((request) => request.params.bisac === undefined && request.params.dei === undefined),
+    "the bypass drops category narrowing");
+  await act(async () => root.unmount());
+});
+
+test("category codes drop the All options and describe the active filters", () => {
+  assert.equal(processBisacCode(["ALL_BISAC"]), undefined);
+  assert.equal(processBisacCode(["ALL_BISAC", "", "FICTION", "HISTORY"]), "FICTION,HISTORY");
+  assert.equal(processBisacCode("FICTION"), "FICTION");
+  assert.equal(processDeiCode(["ALL_DEI"]), undefined);
+  assert.equal(processDeiCode(["Disability"]), "Disability");
+  assert.equal(describeCategoryFilters({}), null);
+  assert.equal(describeCategoryFilters({ bisac: "FICTION,HISTORY", dei: "Disability" }),
+    "BISAC: FICTION, HISTORY · DEI: Disability");
 });
 
 test("a failed refresh keeps the data already on show and reports the error", async () => {

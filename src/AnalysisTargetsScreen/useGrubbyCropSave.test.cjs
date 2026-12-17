@@ -39,14 +39,15 @@ Module._load = function (request, parent, isMain) {
   };
   if (request === "../context/EndpointSettings") return { useSettings: () => ({ serverlessUrl: "server" }) };
   if (request === "../context/garden/GardenContext") return { useGarden: () => ({ activeGardenId: "garden" }) };
-  if (request === "../context/crop/CropContext") return {
-    useCrop: () => ({
+  if (request === "../context/crop/CropContext") {
+    const cropActions = () => ({
       createAndLoadCrop: async (...args) => {
         createdCrops.push(args);
         return { id: "crop-1" };
       },
-    }),
-  };
+    });
+    return { useCrop: cropActions, useCropActions: cropActions };
+  }
   if (request === "../api/results") return {
     fetchResultsLite: async (server, params) => {
       requests.push({ server, params });
@@ -222,6 +223,47 @@ test("summary metric crop save queries results-by-target and hydrates returned b
   assert.ok(createdCrops.every((args) => args[3] === "Health"));
   assert.equal(requests.length, 0);
   assert.equal(navigations.length, 4);
+  await act(async () => root.unmount());
+  container.remove();
+});
+
+test("summary crop save narrows results-by-target and the stored query by BISAC and DEI", async () => {
+  targetRequests.length = 0;
+  createdCrops.length = 0;
+  let controller;
+  const Harness = () => {
+    controller = useMetricCropSave();
+    return controller.modal;
+  };
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  await act(async () => root.render(React.createElement(Harness)));
+  await act(async () => controller.openTargetCrop(["dead"], ["A"], [], {
+    categoryFilters: { bisac: "FAMILY & RELATIONSHIPS", dei: "Disability" },
+  }));
+  await act(async () => {
+    container.querySelector('[data-testid="confirm-crop"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  assert.equal(targetRequests.length, 1);
+  assert.equal(targetRequests[0].params.bisac, "FAMILY & RELATIONSHIPS");
+  assert.equal(targetRequests[0].params.dei, "Disability");
+  const cultivation = createdCrops[0][5].cultivation;
+  assert.equal(cultivation.targetQuery.bisac, "FAMILY & RELATIONSHIPS");
+  assert.equal(cultivation.targetQuery.dei, "Disability");
+  assert.match(cultivation.summary, /BISAC: FAMILY & RELATIONSHIPS · DEI: Disability/);
+
+  // A plain chart crop opened afterwards does not keep the previous filters.
+  targetRequests.length = 0;
+  await act(async () => controller.openTargetCrop(["dead"], ["A"], []));
+  await act(async () => {
+    container.querySelector('[data-testid="confirm-crop"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  assert.equal(targetRequests[0].params.bisac, undefined);
+  assert.equal(targetRequests[0].params.dei, undefined);
   await act(async () => root.unmount());
   container.remove();
 });

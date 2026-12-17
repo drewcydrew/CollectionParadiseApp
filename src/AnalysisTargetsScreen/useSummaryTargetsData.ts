@@ -4,7 +4,9 @@ import { fetchTargetsCharts } from "../api/targetsCharts";
 import type { TargetsChartsResponse } from "../api/targetsCharts";
 import { useSettings } from "../context/EndpointSettings";
 import {
+  processBisacCode,
   processCollectionCode,
+  processDeiCode,
   processLibraryCode,
   SUMMARY_CHART_TYPES,
 } from "./targetsSharedData";
@@ -62,11 +64,16 @@ export const useSummaryTargetsData = (
   collectionCode: string | string[],
   bypass: boolean,
   focused = true,
+  bisacCode?: string | string[],
+  deiCode?: string | string[],
 ): SummaryTargetsDataState => {
   const { serverlessUrl } = useSettings();
   const library = bypass ? undefined : processLibraryCode(libraryCode);
   const collection = bypass ? undefined : processCollectionCode(collectionCode);
-  const scope = JSON.stringify([serverlessUrl, library, collection]);
+  // Like Cultivate, the library/collection bypass also drops BISAC and DEI narrowing.
+  const bisac = bypass ? undefined : processBisacCode(bisacCode);
+  const dei = bypass ? undefined : processDeiCode(deiCode);
+  const scope = JSON.stringify([serverlessUrl, library, collection, bisac, dei]);
   const [stored, setStored] = useState<{ scope: string; charts: State }>({
     scope,
     charts: emptyState(true),
@@ -135,6 +142,8 @@ export const useSummaryTargetsData = (
       chartType: type,
       libraryCode: library,
       collectionCode: collection,
+      bisac,
+      dei,
       signal: controller?.signal,
     }).then((data) => {
       if (currentScope.current !== scope || generations.current[type] !== generation) return;
@@ -168,7 +177,7 @@ export const useSummaryTargetsData = (
         };
       });
     });
-  }, [scope, serverlessUrl, library, collection]);
+  }, [scope, serverlessUrl, library, collection, bisac, dei]);
 
   useEffect(() => {
     const run = () => {
