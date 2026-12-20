@@ -48,6 +48,7 @@ import {
 } from "../api/gardendata";
 import { mapDatabaseCultivationToSavedCultivation } from "../api/cultivationdata";
 import { mapRecordToSocialTileTemplate } from "../api/tileTemplateData";
+import GardenSelectionBar from "./GardenSelectionBar";
 
 const GardenScreen = () => {
   const { colours } = useTheme();
@@ -116,6 +117,7 @@ const GardenScreen = () => {
     new Set(),
   );
   const [isSelectionMode, setIsSelectionMode] = useState(false);
+  const [selectionBarHeight, setSelectionBarHeight] = useState(0);
 
   // Merge modal state
   const [isMergeModalVisible, setIsMergeModalVisible] = useState(false);
@@ -1987,7 +1989,14 @@ const GardenScreen = () => {
 
   return (
     <View style={themedStyles.container}>
-      <ScrollView style={themedStyles.contentContainer}>
+      <ScrollView
+        style={themedStyles.contentContainer}
+        contentContainerStyle={
+          selectionBarHeight > 0
+            ? { paddingBottom: selectionBarHeight + 8 }
+            : undefined
+        }
+      >
         {/* Auto-sync error banner */}
         {autoSyncError !== null && (
           <View style={themedStyles.autoSyncBanner}>
@@ -2064,50 +2073,16 @@ const GardenScreen = () => {
         </View>
       </ScrollView>
 
-      {/* Floating Action Buttons - at screen level */}
-      {isSelectionMode && selectedCropIds.size > 0 && (
-        <View style={themedStyles.floatingButtonContainer}>
-          <View style={themedStyles.buttonRow}>
-            <Button
-              label={`Delete (${selectedCropIds.size})`}
-              icon="trash"
-              variant="destructive"
-              size="sm"
-              style={themedStyles.floatingActionButton}
-              onPress={handleDeleteSelected}
-            />
-
-            <Button
-              label={`Move (${selectedCropIds.size})`}
-              icon="share-social"
-              variant="primary"
-              size="sm"
-              style={themedStyles.floatingActionButton}
-              onPress={handleMoveSelected}
-            />
-
-            {selectedCropIds.size >= 2 && (
-              <Button
-                label={`Merge (${selectedCropIds.size})`}
-                icon="git-merge"
-                variant="secondary"
-                size="sm"
-                style={themedStyles.floatingActionButton}
-                onPress={handleMergeSelected}
-              />
-            )}
-
-            <Button
-              label="Cancel"
-              icon="close"
-              variant="neutral"
-              size="sm"
-              style={themedStyles.floatingActionButton}
-              onPress={clearSelections}
-            />
-          </View>
-        </View>
-      )}
+      {/* Bulk actions for the selected crops; slides up from the bottom */}
+      <GardenSelectionBar
+        visible={isSelectionMode && selectedCropIds.size > 0}
+        selectedCount={selectedCropIds.size}
+        onClear={clearSelections}
+        onMove={handleMoveSelected}
+        onMerge={handleMergeSelected}
+        onDelete={handleDeleteSelected}
+        onHeightChange={setSelectionBarHeight}
+      />
 
       {/* Batch Merge Modal */}
       <BatchMergeModal
@@ -2314,32 +2289,6 @@ const styles = (colours: typeof lightColours) =>
     syncButtonsContainer: {
       flexDirection: "row",
       justifyContent: "space-between",
-    },
-    floatingButtonContainer: {
-      position: "absolute",
-      bottom: 30,
-      right: 20,
-      left: 20,
-      alignItems: "center",
-      zIndex: 1000,
-    },
-    buttonRow: {
-      flexDirection: "row",
-      gap: 12,
-      width: "100%",
-      justifyContent: "center",
-    },
-    floatingActionButton: {
-      flex: 1,
-      maxWidth: 150,
-      ...(Platform.OS !== "web"
-        ? {
-            shadowOffset: { width: 0, height: 4 },
-            shadowOpacity: 0.3,
-            shadowRadius: 6,
-            elevation: 6,
-          }
-        : null),
     },
     autoSyncBanner: {
       flexDirection: "row",
