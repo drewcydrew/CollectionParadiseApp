@@ -17,6 +17,12 @@ import {
   normaliseBadgeSettings,
 } from "../types/badgeSettings";
 import type { BadgeConfig, BadgeKey, BadgeSettings } from "../types/badgeSettings";
+import {
+  DEFAULT_GARDEN_CROP_DISPLAY,
+  isGardenGroupBy,
+  isGardenSortKey,
+} from "../GardenScreen/cropDisplay";
+import type { GardenCropDisplay } from "../GardenScreen/cropDisplay";
 
 type ThemeMode = "light" | "dark" | "modern" | "custom" | "system";
 
@@ -132,6 +138,9 @@ interface ThemeContextType {
   /** How crops are shown inside the Garden screen's folders. */
   gardenViewMode: GardenViewMode;
   setGardenViewMode: (mode: GardenViewMode) => Promise<void>;
+  /** Grouping and sort order of crops on the Garden screen. */
+  gardenCropDisplay: GardenCropDisplay;
+  setGardenCropDisplay: (patch: Partial<GardenCropDisplay>) => Promise<void>;
   resetChangesOnRefresh: boolean;
   setResetChangesOnRefresh: (val: boolean) => Promise<void>;
   badgeSettings: BadgeSettings;
@@ -199,6 +208,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
   const [displayCreatedBy, setDisplayCreatedByState] = useState<boolean>(false);
   const [gardenViewMode, setGardenViewModeState] =
     useState<GardenViewMode>("gallery");
+  const [gardenCropDisplay, setGardenCropDisplayState] =
+    useState<GardenCropDisplay>(DEFAULT_GARDEN_CROP_DISPLAY);
   const [resetChangesOnRefresh, setResetChangesOnRefreshState] =
     useState<boolean>(true);
   const [badgeSettings, setBadgeSettingsState] = useState<BadgeSettings>(
@@ -303,6 +314,30 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
       );
       if (savedGardenViewMode === "list" || savedGardenViewMode === "gallery") {
         setGardenViewModeState(savedGardenViewMode);
+      }
+
+      const savedGardenCropDisplay = await AsyncStorage.getItem(
+        "userGardenCropDisplay",
+      );
+      if (savedGardenCropDisplay) {
+        try {
+          const parsed = JSON.parse(savedGardenCropDisplay);
+          setGardenCropDisplayState({
+            groupBy: isGardenGroupBy(parsed?.groupBy)
+              ? parsed.groupBy
+              : DEFAULT_GARDEN_CROP_DISPLAY.groupBy,
+            sortBy: isGardenSortKey(parsed?.sortBy)
+              ? parsed.sortBy
+              : DEFAULT_GARDEN_CROP_DISPLAY.sortBy,
+            sortDirection:
+              parsed?.sortDirection === "asc" ||
+              parsed?.sortDirection === "desc"
+                ? parsed.sortDirection
+                : DEFAULT_GARDEN_CROP_DISPLAY.sortDirection,
+          });
+        } catch {
+          setGardenCropDisplayState(DEFAULT_GARDEN_CROP_DISPLAY);
+        }
       }
 
       const savedResetChangesOnRefresh = await AsyncStorage.getItem(
@@ -518,6 +553,16 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     }
   };
 
+  const setGardenCropDisplay = async (patch: Partial<GardenCropDisplay>) => {
+    const next = { ...gardenCropDisplay, ...patch };
+    setGardenCropDisplayState(next);
+    try {
+      await AsyncStorage.setItem("userGardenCropDisplay", JSON.stringify(next));
+    } catch (error) {
+      console.error("Error saving garden crop display preference:", error);
+    }
+  };
+
   const setResetChangesOnRefresh = async (val: boolean) => {
     setResetChangesOnRefreshState(val);
     try {
@@ -722,6 +767,8 @@ export const ThemeProvider: React.FC<ThemeProviderProps> = ({ children }) => {
     setDisplayCreatedBy,
     gardenViewMode,
     setGardenViewMode,
+    gardenCropDisplay,
+    setGardenCropDisplay,
     resetChangesOnRefresh,
     setResetChangesOnRefresh,
     badgeSettings,

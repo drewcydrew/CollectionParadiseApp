@@ -37,3 +37,24 @@ export function normalizeCropType(type?: string | null, fallback = ""): string {
 export function normalizeCropTypeForGrouping(type?: string | null): string {
   return normalizeCropType(type, OTHER_CROP_TYPE);
 }
+
+/** Ionicons glyph name for each crop type (kept as a string to avoid importing UI code here). */
+const CROP_TYPE_ICONS: Record<string, string> = {
+  Weed: "leaf-outline",
+  Status: "search-outline",
+  Transfer: "swap-horizontal-outline",
+  Display: "easel-outline",
+  [ACQUISITIONS_CROP_TYPE]: "bag-handle-outline",
+  [TO_ACTION_CROP_TYPE]: "square-outline",
+  Complete: "checkbox-outline",
+  [HEALTH_CROP_TYPE]: "heart-outline",
+  [OTHER_CROP_TYPE]: "apps-outline",
+};
+
+/** Icon for a crop type; unknown types use the "Other" icon. */
+export function getCropTypeIcon(type?: string | null): string {
+  return (
+    CROP_TYPE_ICONS[normalizeCropTypeForGrouping(type)] ??
+    CROP_TYPE_ICONS[OTHER_CROP_TYPE]
+  );
+}

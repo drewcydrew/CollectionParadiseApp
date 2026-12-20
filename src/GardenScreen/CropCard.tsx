@@ -12,16 +12,27 @@ import { Ionicons } from "@expo/vector-icons";
 import { CropIndexEntry } from "../context/garden/GardenTypes";
 import { useTheme } from "../context/ThemeContext";
 import { lightColours } from "../styles/colours";
+import CropTypePill from "./CropTypePill";
+import {
+  formatCropDate,
+  getCreatorName,
+  getCropType,
+  getDisplayDate,
+} from "./cropDisplay";
+import type { GardenSortKey } from "./cropDisplay";
 
 type CropCardProps = {
   entry: CropIndexEntry;
   /** Card width in px; the card is square. */
   size: number;
-  /** Accent colour of the crop's folder, used for the name. */
-  titleColour: string;
+  /** Show the type pill (hidden when the crops are already grouped by type). */
+  showType: boolean;
+  /** Show the creator's name under the details (when sorting or grouping by creator). */
+  showCreator: boolean;
+  /** Picks which date the card shows. */
+  sortKey: GardenSortKey;
   imageFailed: boolean;
   onImageError: (cropId: string) => void;
-  formatDate: (dateString: string) => string;
   onPress: (entry: CropIndexEntry) => void;
   onLongPress?: (entry: CropIndexEntry) => void;
   isSelectionMode: boolean;
@@ -35,10 +46,11 @@ type CropCardProps = {
 const CropCard: React.FC<CropCardProps> = ({
   entry,
   size,
-  titleColour,
+  showType,
+  showCreator,
+  sortKey,
   imageFailed,
   onImageError,
-  formatDate,
   onPress,
   onLongPress,
   isSelectionMode,
@@ -53,6 +65,10 @@ const CropCard: React.FC<CropCardProps> = ({
   const isUnsynced = entry.isDirty === true;
   const itemsText = `${entry.bookCount} item${entry.bookCount === 1 ? "" : "s"}`;
   const refreshedAt = entry.cultivation?.lastRefreshedAt;
+  const displayDate = getDisplayDate(entry, sortKey);
+  const creatorName = getCreatorName(entry);
+  const creatorLine =
+    showCreator && displayCreatedBy && creatorName ? `by ${creatorName}` : null;
 
   // Details that don't fit on the card are still available to screen readers.
   const accessibilityLabel = [
@@ -60,10 +76,12 @@ const CropCard: React.FC<CropCardProps> = ({
     // accessibilityState.selected is not exposed on web buttons.
     isWeb && isSelected ? "Selected" : null,
     entry.notes?.trim(),
+    `Type ${getCropType(entry)}`,
     itemsText,
-    `Created ${formatDate(entry.dateCreated)}`,
-    refreshedAt ? `Refreshed ${formatDate(refreshedAt)}` : null,
-    displayCreatedBy && entry.createdByName ? `by ${entry.createdByName}` : null,
+    `Created ${formatCropDate(entry.dateCreated)}`,
+    entry.lastEdited ? `Edited ${formatCropDate(entry.lastEdited)}` : null,
+    refreshedAt ? `Refreshed ${formatCropDate(refreshedAt)}` : null,
+    displayCreatedBy && creatorName ? `by ${creatorName}` : null,
     entry.notifiedTarget ? `Marked for ${entry.notifiedTarget}` : null,
     isUnsynced ? "Unsynced" : null,
   ]
@@ -96,8 +114,9 @@ const CropCard: React.FC<CropCardProps> = ({
               resizeMode="contain"
             />
           )}
-          {(isUnsynced || entry.notifiedTarget) && (
+          {(showType || isUnsynced || entry.notifiedTarget) && (
             <View style={themedStyles.badges}>
+              {showType && <CropTypePill type={entry.type} size="xs" onImage />}
               {isUnsynced && (
                 <View style={themedStyles.unsyncedBadge}>
                   <Text style={themedStyles.unsyncedText}>UNSYNCED</Text>
@@ -116,7 +135,7 @@ const CropCard: React.FC<CropCardProps> = ({
 
         <View style={themedStyles.textArea}>
           <Text
-            style={[themedStyles.title, { color: titleColour }]}
+            style={themedStyles.title}
             numberOfLines={2}
             ellipsizeMode="tail"
           >
@@ -124,10 +143,13 @@ const CropCard: React.FC<CropCardProps> = ({
           </Text>
           <Text style={themedStyles.details} numberOfLines={1}>
             {itemsText} •{" "}
-            {isRefreshing
-              ? "Refreshing…"
-              : formatDate(refreshedAt ?? entry.dateCreated)}
+            {isRefreshing ? "Refreshing…" : formatCropDate(displayDate.value)}
           </Text>
+          {creatorLine ? (
+            <Text style={themedStyles.details} numberOfLines={1}>
+              {creatorLine}
+            </Text>
+          ) : null}
         </View>
       </TouchableOpacity>
 
@@ -207,6 +229,7 @@ const styles = (colours: typeof lightColours) =>
       lineHeight: isWeb ? 18 : 17,
       fontWeight: "600",
       textAlign: "left",
+      color: colours.text,
     },
     details: {
       marginTop: 2,
@@ -220,6 +243,7 @@ const styles = (colours: typeof lightColours) =>
       right: 6,
       bottom: 6,
       flexDirection: "row",
+      flexWrap: "wrap",
       alignItems: "center",
       gap: 4,
     },

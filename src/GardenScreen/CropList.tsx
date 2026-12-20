@@ -1,4 +1,10 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   View,
   Text,
@@ -29,41 +35,37 @@ import ManualCropCreateModal from "./ManualCropCreateModal";
 import { useTheme } from "../context/ThemeContext";
 import { lightColours } from "../styles/colours";
 import CropGroupSection from "./CropGroupSection";
+import CropGallery from "./CropGallery";
+import type { CropItemsProps } from "./CropGallery";
+import CropRowList from "./CropRow";
+import CropDisplayToolbar from "./CropDisplayToolbar";
+import {
+  EMPTY_CROP_FILTERS,
+  filterCrops,
+  getCreatorName,
+  getCropType,
+  getSortOption,
+  groupCrops,
+  hasActiveFilters,
+  sortCrops,
+} from "./cropDisplay";
+import type {
+  CropFilters,
+  GardenCropDisplay,
+  GardenSortKey,
+} from "./cropDisplay";
 import Panel from "../components/Panel";
 import RefreshToast from "../components/RefreshToast";
 import Button from "../components/Button";
-import ButtonGroup from "../components/ButtonGroup";
-import Chip from "../components/Chip";
 import { useSettings } from "../context/EndpointSettings";
 import { useUser } from "../context/UserContext";
 import { fetchGardensFromDatabase } from "../api/gardens";
 import { fetchUsers } from "../api/auth";
 import { transferCropsRemote } from "../api/cropTransfer";
 import { CombinedGarden, combineGardens } from "../utils/combineGardens";
-import { normalizeCropTypeForGrouping } from "../utils/cropType";
 import { useCropRefresh } from "../hooks/useCropRefresh";
 
 const NOTIFY_SHARE_BASE_URL = "https://collectionparadise.app";
-
-// Group crops by their source and sort by lastEdited
-const groupCropsByType = (crops: CropIndexEntry[] | undefined) => {
-  // Add safety check for undefined crops
-  if (!crops) return {};
-
-  // First sort all crops by lastEdited (newest first) — avoid mutating the original array
-  const sortedCrops = [...crops].sort((a, b) => {
-    const aDate = new Date(a.lastEdited || a.dateCreated);
-    const bDate = new Date(b.lastEdited || b.dateCreated);
-    return bDate.getTime() - aDate.getTime(); // Newest first
-  });
-
-  return sortedCrops.reduce<Record<string, CropIndexEntry[]>>((acc, entry) => {
-    const type = normalizeCropTypeForGrouping(entry.type);
-    if (!acc[type]) acc[type] = [];
-    acc[type].push(entry);
-    return acc;
-  }, {});
-};
 
 const CropList: React.FC<{
   selectedCropIds: Set<string>;
@@ -148,8 +150,23 @@ const CropList: React.FC<{
   >(null);
 
   // Use theme context instead of useColorScheme
-  const { colours, gardenViewMode, setGardenViewMode } = useTheme();
+  const {
+    colours,
+    gardenViewMode,
+    setGardenViewMode,
+    gardenCropDisplay,
+    setGardenCropDisplay,
+    displayCreatedBy,
+  } = useTheme();
   const themedStyles = styles(colours);
+
+  // Search and filters last for the session only; view, grouping and sort persist.
+  const [filters, setFilters] = useState<CropFilters>(EMPTY_CROP_FILTERS);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(
+    new Set(),
+  );
+  // Kept here (not per view) so failed covers stay hidden when switching views.
+  const [failedImageIds, setFailedImageIds] = useState<Set<string>>(new Set());
 
   // Display uses the new GardenContext index (lightweight CropIndexEntry objects)
   const liveCrops = activeCropIndex;
@@ -162,21 +179,107 @@ const CropList: React.FC<{
   }, [isSyncing, liveCrops]);
 
   const crops = isSyncing ? stableCropsRef.current : liveCrops;
-  const groupedCrops = groupCropsByType(crops);
 
-  // Sort groups by the newest crop in each group
-  const sortedGroupEntries = Object.entries(groupedCrops)
-    .filter(([_, crops]) => crops.length > 0)
-    .sort(([, cropsA], [, cropsB]) => {
-      // Get the newest crop from each group (first crop since they're already sorted)
-      const newestA = cropsA[0];
-      const newestB = cropsB[0];
+  // Creator options only make sense when creators are known and the user shows them.
+  const showCreatorOptions =
+    displayCreatedBy && crops.some((entry) => !!getCreatorName(entry));
+  const display: GardenCropDisplay = {
+    groupBy:
+      gardenCropDisplay.groupBy === "creator" && !showCreatorOptions
+        ? "none"
+        : gardenCropDisplay.groupBy,
+    ...(gardenCropDisplay.sortBy === "creator" && !showCreatorOptions
+      ? { sortBy: "edited", sortDirection: "desc" }
+      : {
+          sortBy: gardenCropDisplay.sortBy,
+          sortDirection: gardenCropDisplay.sortDirection,
+        }),
+  };
 
-      const dateA = new Date(newestA.lastEdited || newestA.dateCreated);
-      const dateB = new Date(newestB.lastEdited || newestB.dateCreated);
+  const typeCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of crops) {
+      const type = getCropType(entry);
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+    }
+    return [...counts.entries()]
+      .map(([type, count]) => ({ type, count }))
+      .sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
+  }, [crops]);
+  const unsyncedCount = crops.filter((entry) => entry.isDirty === true).length;
 
-      return dateB.getTime() - dateA.getTime(); // Newest group first
+  // Ignore type filters for types no longer in the garden, so nothing is hidden by a stale chip.
+  const activeFilters: CropFilters = {
+    ...filters,
+    types: new Set(
+      [...filters.types].filter((type) =>
+        typeCounts.some((count) => count.type === type),
+      ),
+    ),
+    unsyncedOnly: filters.unsyncedOnly && unsyncedCount > 0,
+  };
+  const filtersActive = hasActiveFilters(activeFilters);
+
+  const visibleCrops = useMemo(
+    () =>
+      sortCrops(
+        filterCrops(crops, activeFilters),
+        display.sortBy,
+        display.sortDirection,
+      ),
+    // activeFilters is rebuilt each render; its inputs are listed instead.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      crops,
+      filters,
+      typeCounts,
+      unsyncedCount,
+      display.sortBy,
+      display.sortDirection,
+    ],
+  );
+  const groups = groupCrops(
+    visibleCrops,
+    display.groupBy,
+    display.sortBy,
+    display.sortDirection,
+  );
+
+  const handleSortPress = (key: GardenSortKey) => {
+    if (key === display.sortBy) {
+      void setGardenCropDisplay({
+        sortBy: key,
+        sortDirection: display.sortDirection === "asc" ? "desc" : "asc",
+      });
+    } else {
+      void setGardenCropDisplay({
+        sortBy: key,
+        sortDirection: getSortOption(key).defaultDirection,
+      });
+    }
+  };
+
+  const toggleType = (type: string) =>
+    setFilters((prev) => {
+      const types = new Set(prev.types);
+      if (types.has(type)) types.delete(type);
+      else types.add(type);
+      return { ...prev, types };
     });
+
+  const toggleGroup = (key: string) =>
+    setCollapsedGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const handleImageError = useCallback((cropId: string) => {
+    setFailedImageIds((prev) =>
+      prev.has(cropId) ? prev : new Set(prev).add(cropId),
+    );
+  }, []);
 
   // Handle item press to show action modal
   const handleItemPress = async (entry: CropIndexEntry) => {
@@ -578,14 +681,45 @@ const CropList: React.FC<{
   // Total count of crops
   const totalCrops = crops.length;
 
-  // Get sources with crops (now sorted)
-  const sourcesWithCrops = sortedGroupEntries.map(([source]) => source);
-
   const headerSummary = isLoading
     ? "Loading your garden..."
     : totalCrops === 0
       ? "No crops saved yet"
-      : `${totalCrops} crop${totalCrops === 1 ? "" : "s"} in your garden`;
+      : filtersActive
+        ? `${visibleCrops.length} of ${totalCrops} crops shown`
+        : `${totalCrops} crop${totalCrops === 1 ? "" : "s"} in your garden`;
+
+  const itemProps = (
+    cropsToShow: typeof visibleCrops,
+    showType: boolean,
+  ): CropItemsProps => ({
+    crops: cropsToShow,
+    sortKey: display.sortBy,
+    showType,
+    showCreator:
+      showCreatorOptions &&
+      (display.sortBy === "creator" || display.groupBy === "creator"),
+    failedImageIds,
+    onImageError: handleImageError,
+    onItemPress: handleItemPress,
+    onLongPress: handleLongPress,
+    isSelectionMode,
+    selectedCropIds,
+    isCropRefreshing,
+    onRefreshPress: (entry) =>
+      void refreshCropFromCriteria(entry.id, entry.name),
+  });
+
+  const renderCrops = (cropsToShow: typeof visibleCrops, showType: boolean) =>
+    gardenViewMode === "gallery" ? (
+      <CropGallery {...itemProps(cropsToShow, showType)} />
+    ) : (
+      <CropRowList
+        {...itemProps(cropsToShow, showType)}
+        sortDirection={display.sortDirection}
+        onSortPress={handleSortPress}
+      />
+    );
 
   return (
     <Panel
@@ -601,26 +735,6 @@ const CropList: React.FC<{
       }
       headerActions={
         <>
-          {totalCrops > 0 && (
-            <ButtonGroup>
-              {(
-                [
-                  { key: "list", label: "List", icon: "list" },
-                  { key: "gallery", label: "Gallery", icon: "grid" },
-                ] as const
-              ).map((mode) => (
-                <Chip
-                  key={mode.key}
-                  label={mode.label}
-                  icon={mode.icon}
-                  selected={gardenViewMode === mode.key}
-                  accessibilityRole="tab"
-                  accessibilityLabel={`Show crops as ${mode.label.toLowerCase()}`}
-                  onPress={() => void setGardenViewMode(mode.key)}
-                />
-              ))}
-            </ButtonGroup>
-          )}
           <Button
             label={isCreatingCrop ? undefined : "Create Manual Crop"}
             accessibilityLabel="Create Manual Crop"
@@ -661,23 +775,67 @@ const CropList: React.FC<{
           </View>
         ) : (
           <View style={themedStyles.groupsContainer}>
-            {/* Use CropGroupSection component for each source group (now sorted) */}
-            {sortedGroupEntries.map(([source, sourceCrops]) => (
-              <CropGroupSection
-                key={source}
-                title={source}
-                crops={sourceCrops}
-                viewMode={gardenViewMode}
-                onItemPress={handleItemPress}
-                onLongPress={handleLongPress}
-                isSelectionMode={isSelectionMode}
-                selectedCropIds={selectedCropIds}
-                isCropRefreshing={isCropRefreshing}
-                onRefreshPress={(entry) =>
-                  void refreshCropFromCriteria(entry.id, entry.name)
-                }
-              />
-            ))}
+            <CropDisplayToolbar
+              query={filters.query}
+              onQueryChange={(query) =>
+                setFilters((prev) => ({ ...prev, query }))
+              }
+              viewMode={gardenViewMode}
+              onViewModeChange={(mode) => void setGardenViewMode(mode)}
+              display={display}
+              onSortPress={handleSortPress}
+              onDisplayChange={(patch) => void setGardenCropDisplay(patch)}
+              showCreatorOptions={showCreatorOptions}
+              typeCounts={typeCounts}
+              selectedTypes={activeFilters.types}
+              onToggleType={toggleType}
+              unsyncedCount={unsyncedCount}
+              unsyncedOnly={activeFilters.unsyncedOnly}
+              onToggleUnsynced={() =>
+                setFilters((prev) => ({
+                  ...prev,
+                  unsyncedOnly: !prev.unsyncedOnly,
+                }))
+              }
+              hasFilters={filtersActive}
+              onClearFilters={() => setFilters(EMPTY_CROP_FILTERS)}
+            />
+
+            {visibleCrops.length === 0 ? (
+              <View style={themedStyles.emptyListContainer}>
+                <Ionicons
+                  name="search-outline"
+                  size={40}
+                  color={colours.text}
+                  style={themedStyles.emptyIcon}
+                />
+                <Text style={themedStyles.emptyListText}>No crops match</Text>
+                <Text style={themedStyles.emptyListSubtext}>
+                  Try a different search or turn off some filters.
+                </Text>
+                <Button
+                  label="Clear filters"
+                  icon="close"
+                  variant="secondary"
+                  size="sm"
+                  style={themedStyles.clearFiltersButton}
+                  onPress={() => setFilters(EMPTY_CROP_FILTERS)}
+                />
+              </View>
+            ) : display.groupBy === "none" ? (
+              renderCrops(visibleCrops, true)
+            ) : (
+              groups.map((group) => (
+                <CropGroupSection
+                  key={group.key}
+                  group={group}
+                  collapsed={collapsedGroups.has(group.key)}
+                  onToggle={() => toggleGroup(group.key)}
+                >
+                  {renderCrops(group.crops, group.kind !== "type")}
+                </CropGroupSection>
+              ))
+            )}
           </View>
         )}
 
@@ -837,6 +995,9 @@ const styles = (colours: typeof lightColours) =>
     },
     groupsContainer: {
       marginTop: 8,
+    },
+    clearFiltersButton: {
+      marginTop: 16,
     },
     // Remove floatingButtonContainer, floatingCancelButton, and floatingButtonText styles
   });
