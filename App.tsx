@@ -43,7 +43,8 @@ import SplashScreen from "./src/screens/SplashScreen";
 import AnalyzeScreen from "./src/AnalyzeScreen/AnalyzeScreen";
 import AnalysisTargetsScreen from "./src/AnalysisTargetsScreen/AnalysisTargetsScreen";
 import TransferTargetsScreen from "./src/TransferTargetsScreen/TransferTargetsScreen";
-import SocialTileScreen from "./src/SocialTileScreen/SocialTileScreen";
+// Previous wizard: "./src/SocialTileScreen/SocialTileScreen" (kept for rollback).
+import SocialTileScreen from "./src/SocialTileEditor/SocialTileEditorScreen";
 import ExportScreen from "./src/ExportScreen.tsx/ExportScreen";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SavedCropsProvider } from "./src/context/SavedCrops";
