@@ -9,7 +9,11 @@ require.extensions[".ts"] = (module, filename) => {
   }).outputText;
   module._compile(compiled, filename);
 };
-const { addToExclusionList } = require("./exclusionList.ts");
+const {
+  addToExclusionList,
+  removeFromExclusionList,
+  updateExclusionDuration,
+} = require("./exclusionList.ts");
 
 const BASE = "https://example.test/api";
 const jsonResponse = (status, body) => ({
@@ -89,4 +93,42 @@ test("throws the server error when the POST fails", async () => {
   await assert.rejects(() => addToExclusionList(BASE, "123", "permanent"), {
     message: "Barcode is required.",
   });
+});
+
+test("removes a row by id with DELETE", async () => {
+  stubFetch(() => jsonResponse(200, { success: true }));
+
+  await removeFromExclusionList(BASE, 12);
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "DELETE");
+  assert.equal(calls[0].url, `${BASE}/exclusion-list/12`);
+});
+
+test("throws the server error when the row to remove is missing", async () => {
+  stubFetch(() => jsonResponse(404, { error: "Excluded title not found." }));
+
+  await assert.rejects(() => removeFromExclusionList(BASE, 12), {
+    message: "Excluded title not found.",
+  });
+});
+
+test("updates a row's duration, resending its barcode", async () => {
+  stubFetch(() =>
+    jsonResponse(200, { row: { id: 12, barcode: "123", expires_at: null } }),
+  );
+
+  const row = await updateExclusionDuration(
+    BASE,
+    { id: 12, barcode: "123" },
+    "permanent",
+  );
+
+  assert.deepEqual(row, { id: 12, barcode: "123", expires_at: null });
+  assert.equal(calls[0].method, "PUT");
+  assert.equal(calls[0].url, `${BASE}/exclusion-list/12`);
+  assert.equal(
+    calls[0].body,
+    JSON.stringify({ barcode: "123", duration: "permanent" }),
+  );
 });

@@ -208,6 +208,7 @@ export type RootStackParamList = {
   Visualise: { crop: Crop };
   MainTabs: NavigatorScreenParams<TabParamList>;
   SettingsStack: undefined;
+  ExcludedTitles: undefined;
   Shelf: ShelfScreenParams | undefined;
   Acquisition: AcquisitionScreenParams | undefined;
   HarvestDev: {

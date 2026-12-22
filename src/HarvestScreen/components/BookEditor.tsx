@@ -49,6 +49,7 @@ import Chip from "../../components/Chip";
 import { getTitlePresenceIsOnlyCopy } from "../hooks/useBookAvailabilityLookup";
 import {
   addToExclusionList,
+  EXCLUSION_DURATION_OPTIONS,
   type ExclusionDuration,
 } from "../../api/exclusionList";
 import RefreshToast from "../../components/RefreshToast";
@@ -1331,16 +1332,6 @@ const BookEditor: React.FC<BookEditorProps> = ({
 };
 
 const WIDE_BREAKPOINT = 900;
-
-const EXCLUSION_DURATION_OPTIONS: {
-  value: ExclusionDuration;
-  label: string;
-}[] = [
-  { value: "week", label: "1 week" },
-  { value: "month", label: "1 month" },
-  { value: "year", label: "1 year" },
-  { value: "permanent", label: "Permanently" },
-];
 
 const EXCLUSION_DURATION_NOTICE: Record<ExclusionDuration, string> = {
   week: "for 1 week",

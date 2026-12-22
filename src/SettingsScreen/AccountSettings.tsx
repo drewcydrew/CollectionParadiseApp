@@ -15,6 +15,7 @@ import AppearanceSection from "./AppearanceSection";
 import CropRefreshSection from "./CropRefreshSection";
 import DisplayOptionsSection from "./DisplayOptionsSection";
 import FeaturesSection from "./FeaturesSection";
+import ExcludedTitlesSection from "./ExcludedTitlesSection";
 import { PRIVACY_POLICY_URL } from "../config/links";
 
 const AccountSettings: React.FC = () => {
@@ -98,6 +99,7 @@ const AccountSettings: React.FC = () => {
       <DisplayOptionsSection />
       <CropRefreshSection />
       <FeaturesSection />
+      <ExcludedTitlesSection />
 
       <View style={themedStyles.resourcesSection}>
         <Text style={themedStyles.sectionLabel}>Resources</Text>

@@ -7,7 +7,20 @@ export interface ExclusionListRow {
   barcode: string;
   expires_at: string | null;
   expired?: boolean;
+  catalog_title?: string | null;
+  catalog_author?: string | null;
+  item_library_code?: string | null;
 }
+
+export const EXCLUSION_DURATION_OPTIONS: {
+  value: ExclusionDuration;
+  label: string;
+}[] = [
+  { value: "week", label: "1 week" },
+  { value: "month", label: "1 month" },
+  { value: "year", label: "1 year" },
+  { value: "permanent", label: "Permanently" },
+];
 
 export type AddToExclusionListResult =
   | { status: "added"; row: ExclusionListRow }
@@ -45,4 +58,36 @@ export async function addToExclusionList(
   await handleApiError(response);
   const data = await response.json();
   return { status: "added", row: data.row };
+}
+
+export async function removeFromExclusionList(
+  serverlessUrl: string,
+  id: number,
+): Promise<void> {
+  const response = await fetch(
+    `${serverlessUrl}/exclusion-list/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+  await handleApiError(response);
+}
+
+// The server requires the barcode on every update, so resend the row's own.
+// Setting a duration restarts the expiry from now, which also revives an
+// expired entry.
+export async function updateExclusionDuration(
+  serverlessUrl: string,
+  row: Pick<ExclusionListRow, "id" | "barcode">,
+  duration: ExclusionDuration,
+): Promise<ExclusionListRow> {
+  const response = await fetch(
+    `${serverlessUrl}/exclusion-list/${encodeURIComponent(row.id)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ barcode: row.barcode, duration }),
+    },
+  );
+  await handleApiError(response);
+  const data = await response.json();
+  return data.row;
 }

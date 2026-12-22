@@ -65,6 +65,7 @@ import AcquisitionScreen from "./src/AcquisitionScreen/AcquisitionScreen";
 import ShelfScreen from "./src/ShelfScreen/ShelfScreen";
 import SupportScreen from "./src/GardenScreen/SupportScreen";
 import SettingsScreen from "./src/SettingsScreen/SettingsScreen";
+import ExcludedTitlesScreen from "./src/SettingsScreen/ExcludedTitlesScreen";
 import CropVisualiser from "./src/Visualise/CropVisualiser";
 import ShareScreen from "./src/screens/ShareScreen";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -1087,6 +1088,11 @@ function AppContent() {
                         presentation: "modal",
                         cardStyle: { backgroundColor: "transparent" },
                       }}
+                    />
+                    <Stack.Screen
+                      name="ExcludedTitles"
+                      component={ExcludedTitlesScreen}
+                      options={{ headerTitle: "Excluded Titles" }}
                     />
                     <Stack.Screen
                       name="Support"
