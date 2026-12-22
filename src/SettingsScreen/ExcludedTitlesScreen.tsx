@@ -2,17 +2,20 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Image,
   RefreshControl,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { useTheme } from "../context/ThemeContext";
 import { useSettings } from "../context/EndpointSettings";
 import { lightColours } from "../styles/colours";
 import Button from "../components/Button";
+import Badge, { type BadgeTone } from "../components/Badge";
 import RefreshToast from "../components/RefreshToast";
 import {
   EXCLUSION_DURATION_OPTIONS,
@@ -23,16 +26,74 @@ import {
   type ExclusionListRow,
 } from "../api/exclusionList";
 
-const formatExpiry = (row: ExclusionListRow) => {
-  if (!row.expires_at) return { text: "Permanent", muted: false };
+const formatExpiry = (
+  row: ExclusionListRow,
+): { text: string; tone: BadgeTone; icon: keyof typeof Ionicons.glyphMap } => {
+  if (!row.expires_at) {
+    return { text: "Permanent", tone: "primary", icon: "infinite" };
+  }
   const date = new Date(row.expires_at);
   const formatted = Number.isNaN(date.getTime())
     ? String(row.expires_at)
-    : date.toLocaleDateString();
+    : date.toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
   return row.expired
-    ? { text: `Expired ${formatted}`, muted: true }
-    : { text: `Until ${formatted}`, muted: false };
+    ? { text: `Expired ${formatted}`, tone: "neutral", icon: "alert-circle-outline" }
+    : { text: `Until ${formatted}`, tone: "warning", icon: "time-outline" };
 };
+
+// Catalogue titles and authors carry MARC punctuation ("Title /", "Cotter, Andrew,").
+const tidyCatalogueText = (value?: string | null) =>
+  value?.replace(/[\s/,:;]+$/, "").trim() ?? "";
+
+const buildCoverUrl = (baseUrl: string, barcode: string) => {
+  const normalizedBase = baseUrl.endsWith("/") ? baseUrl.slice(0, -1) : baseUrl;
+  return `${normalizedBase}/coverimagebybarcode?barcode=${encodeURIComponent(barcode.trim())}&type=MC.GIF`;
+};
+
+// The server resolves the barcode to an ISBN and proxies the cover. The book
+// icon stays underneath, so it shows while loading, on error, and through the
+// blank image returned when no cover exists.
+const CoverThumbnail: React.FC<{
+  uri: string | null;
+  colours: typeof lightColours;
+}> = ({ uri, colours }) => {
+  const [failed, setFailed] = useState(false);
+  return (
+    <View
+      style={[
+        coverStyles.frame,
+        { backgroundColor: colours.background, borderColor: colours.border },
+      ]}
+    >
+      <Ionicons name="book-outline" size={24} color={colours.textSecondary} />
+      {uri && !failed ? (
+        <Image
+          source={{ uri }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+          onError={() => setFailed(true)}
+          accessibilityIgnoresInvertColors
+        />
+      ) : null}
+    </View>
+  );
+};
+
+const coverStyles = StyleSheet.create({
+  frame: {
+    width: 60,
+    height: 88,
+    borderRadius: 6,
+    borderWidth: 1,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});
 
 const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Please try again.";
@@ -145,31 +206,48 @@ const ExcludedTitlesScreen: React.FC = () => {
   const renderRow = ({ item }: { item: ExclusionListRow }) => {
     const expiry = formatExpiry(item);
     const isBusy = busyId === item.id;
-    const details = [item.catalog_author, item.item_library_code]
-      .filter(Boolean)
-      .join(" · ");
+    const title = tidyCatalogueText(item.catalog_title);
+    const author = tidyCatalogueText(item.catalog_author);
 
     return (
-      <View style={themedStyles.row}>
+      <View style={[themedStyles.row, item.expired && themedStyles.rowExpired]}>
+        <CoverThumbnail
+          uri={
+            serverlessUrl && title
+              ? buildCoverUrl(serverlessUrl, item.barcode)
+              : null
+          }
+          colours={colours}
+        />
         <View style={themedStyles.rowText}>
           <Text
-            style={[
-              themedStyles.rowTitle,
-              !item.catalog_title && themedStyles.muted,
-            ]}
+            style={[themedStyles.rowTitle, !title && themedStyles.muted]}
             numberOfLines={2}
           >
-            {item.catalog_title || "Not found in catalogue"}
+            {title || "Not found in catalogue"}
           </Text>
-          {details ? (
+          {author ? (
             <Text style={themedStyles.rowDetail} numberOfLines={1}>
-              {details}
+              {author}
             </Text>
           ) : null}
-          <Text style={themedStyles.rowDetail}>Barcode {item.barcode}</Text>
-          <Text style={[themedStyles.rowExpiry, expiry.muted && themedStyles.muted]}>
-            {expiry.text}
-          </Text>
+          <Text style={themedStyles.rowBarcode}>{item.barcode}</Text>
+          <View style={themedStyles.badgeRow}>
+            <Badge
+              label={expiry.text}
+              tone={expiry.tone}
+              icon={expiry.icon}
+              size="sm"
+            />
+            {item.item_library_code ? (
+              <Badge
+                label={item.item_library_code}
+                tone="neutral"
+                icon="location-outline"
+                size="sm"
+              />
+            ) : null}
+          </View>
         </View>
         <View style={themedStyles.rowActions}>
           {confirmRemoveId === item.id ? (
@@ -373,7 +451,7 @@ const styles = (colours: typeof lightColours) =>
       flexDirection: "row",
       flexWrap: "wrap",
       alignItems: "center",
-      gap: 10,
+      gap: 14,
       padding: 12,
       borderWidth: 1,
       borderColor: colours.border,
@@ -383,7 +461,7 @@ const styles = (colours: typeof lightColours) =>
     rowText: {
       flexGrow: 1,
       flexShrink: 1,
-      flexBasis: 220,
+      flexBasis: 200,
     },
     rowTitle: {
       fontSize: 15,
@@ -396,11 +474,20 @@ const styles = (colours: typeof lightColours) =>
       lineHeight: 18,
       color: colours.textSecondary,
     },
-    rowExpiry: {
-      fontSize: 13,
-      fontWeight: "600",
-      color: colours.text,
-      marginTop: 4,
+    rowBarcode: {
+      fontSize: 12,
+      lineHeight: 17,
+      color: colours.textSecondary,
+      fontVariant: ["tabular-nums"],
+    },
+    badgeRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 6,
+      marginTop: 8,
+    },
+    rowExpired: {
+      opacity: 0.7,
     },
     muted: {
       color: colours.textSecondary,
