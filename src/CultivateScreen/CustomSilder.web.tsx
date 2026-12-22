@@ -9,11 +9,14 @@
  *  • Ghost cursor: hovering the track (without dragging) shows a thin
  *    vertical preview line + value label at the pointer position.
  *  • Thumb has a subtle scale-up on hover for extra affordance.
- *  • All drag handling uses document-level mouse listeners for reliable
- *    capture outside the element bounds.
+ *  • All drag handling uses document-level pointer listeners (mouse + touch
+ *    + pen) for reliable capture outside the element bounds. Hover effects
+ *    (tooltips, ghost cursor) respond to mouse pointers only.
+ *  • Thumbs and the range overlay set `touch-action: none` so mobile
+ *    browsers hand the drag to us instead of scrolling the page.
  *  • No PanResponder — not available / not needed on web.
  *  • onScrollDisable / onScrollEnable are accepted for API parity but
- *    are no-ops (web scroll does not conflict with pointer drags).
+ *    are no-ops (touch-action on the handles stops scroll conflicts).
  */
 
 import React, { useState, useMemo, useRef, useCallback } from "react";
@@ -34,9 +37,17 @@ import {
   sharedSliderStyleDefs,
 } from "./CustomSliderShared";
 
-// react-native's ViewProps typing does not include DOM mouse handlers.
+// react-native's ViewProps typing does not include DOM pointer handlers.
 // This web-only file intentionally uses those handlers for richer hover/drag UX.
 const WebMouseView: any = View;
+
+/** True for a real mouse pointer; touch and pen never trigger hover effects. */
+const isMousePointer = (e: any) =>
+  (e?.nativeEvent?.pointerType ?? e?.pointerType) === "mouse";
+
+/** False for secondary touches (second finger etc.), which must not start a drag. */
+const isPrimaryPointer = (e: any) =>
+  (e?.nativeEvent?.isPrimary ?? e?.isPrimary) !== false;
 
 export const RangeSlider: React.FC<RangeSliderProps> = ({
   label,
@@ -193,7 +204,8 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
     ghostPosition !== null ? valueFromPosition(ghostPosition) : null;
 
   // ── Drag handlers ──────────────────────────────────────────────────────────
-  const onMinMouseDown = (e: any) => {
+  const onMinPointerDown = (e: any) => {
+    if (!isPrimaryPointer(e)) return;
     e.preventDefault();
     const trackEl = sliderTrackRef.current as any;
     if (!trackEl) return;
@@ -203,7 +215,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
     setGhostPosition(null);
     (document.body as any).style.userSelect = "none";
 
-    const onMouseMove = (moveEvt: MouseEvent) => {
+    const onPointerMove = (moveEvt: PointerEvent) => {
       const relX = moveEvt.clientX - trackRect.left;
       const newPos = (relX / trackRect.width) * 100;
       const newValue = valueFromPosition(newPos);
@@ -217,19 +229,22 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
       }
     };
 
-    const onMouseUp = () => {
-      document.removeEventListener("mousemove", onMouseMove);
-      document.removeEventListener("mouseup", onMouseUp);
+    const onPointerUp = () => {
+      document.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", onPointerUp);
       (document.body as any).style.userSelect = "";
       setIsMinSliding(false);
       onValueChange(currentValueRef.current.toString());
     };
 
-    document.addEventListener("mousemove", onMouseMove);
-    document.addEventListener("mouseup", onMouseUp);
+    document.addEventListener("pointermove", onPointerMove);
+    document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("pointercancel", onPointerUp);
   };
 
-  const onMaxMouseDown = (e: any) => {
+  const onMaxPointerDown = (e: any) => {
+    if (!isPrimaryPointer(e)) return;
     e.preventDefault();
     const trackEl = sliderTrackRef.current as any;
     if (!trackEl) return;
@@ -239,7 +254,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
     setGhostPosition(null);
     (document.body as any).style.userSelect = "none";
 
-    const onMouseMove = (moveEvt: MouseEvent) => {
+    const onPointerMove = (moveEvt: PointerEvent) => {
       const relX = moveEvt.clientX - trackRect.left;
       const newPos = (relX / trackRect.width) * 100;
       const newValue = valueFromPosition(newPos);
@@ -252,21 +267,24 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
       }
     };
 
-    const onMouseUp = () => {
-      document.removeEventListener("mousemove", onMouseMove);
-      document.removeEventListener("mouseup", onMouseUp);
+    const onPointerUp = () => {
+      document.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", onPointerUp);
       (document.body as any).style.userSelect = "";
       setIsMaxSliding(false);
       onMaxValueChange?.(currentMaxValueRef.current.toString());
     };
 
-    document.addEventListener("mousemove", onMouseMove);
-    document.addEventListener("mouseup", onMouseUp);
+    document.addEventListener("pointermove", onPointerMove);
+    document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("pointercancel", onPointerUp);
   };
 
   // ── Range drag (grab center, move both thumbs) ────────────────────────────
-  const onRangeMouseDown = (e: any) => {
+  const onRangePointerDown = (e: any) => {
     if (!showMaxSlider) return;
+    if (!isPrimaryPointer(e)) return;
     e.preventDefault();
     e.stopPropagation();
     const trackEl = sliderTrackRef.current as any;
@@ -282,7 +300,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
     (document.body as any).style.userSelect = "none";
     (document.body as any).style.cursor = "grabbing";
 
-    const onMouseMove = (moveEvt: MouseEvent) => {
+    const onPointerMove = (moveEvt: PointerEvent) => {
       const deltaX = moveEvt.clientX - startX;
       const deltaPct = (deltaX / trackRect.width) * 100;
       const deltaValue = (deltaPct / 100) * (max - min);
@@ -304,9 +322,10 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
       currentMaxValueRef.current = newMax;
     };
 
-    const onMouseUp = () => {
-      document.removeEventListener("mousemove", onMouseMove);
-      document.removeEventListener("mouseup", onMouseUp);
+    const onPointerUp = () => {
+      document.removeEventListener("pointermove", onPointerMove);
+      document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("pointercancel", onPointerUp);
       (document.body as any).style.userSelect = "";
       (document.body as any).style.cursor = "";
       setIsRangeDragging(false);
@@ -314,12 +333,14 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
       onMaxValueChange?.(currentMaxValueRef.current.toString());
     };
 
-    document.addEventListener("mousemove", onMouseMove);
-    document.addEventListener("mouseup", onMouseUp);
+    document.addEventListener("pointermove", onPointerMove);
+    document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("pointercancel", onPointerUp);
   };
 
-  // ── Ghost cursor (track hover) ────────────────────────────────────────────
-  const onTrackMouseMove = (e: any) => {
+  // ── Ghost cursor (track hover, mouse only) ────────────────────────────────
+  const onTrackPointerMove = (e: any) => {
+    if (!isMousePointer(e)) return;
     if (isMinSliding || isMaxSliding || isRangeDragging) return;
     const trackEl = sliderTrackRef.current as any;
     if (!trackEl) return;
@@ -330,7 +351,7 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
     );
   };
 
-  const onTrackMouseLeave = () => {
+  const onTrackPointerLeave = () => {
     if (!isMinSliding && !isMaxSliding) setGhostPosition(null);
   };
 
@@ -395,8 +416,8 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
             compact && { top: profile.trackTop },
             { cursor: "ew-resize" } as any,
           ]}
-          onMouseMove={onTrackMouseMove}
-          onMouseLeave={onTrackMouseLeave}
+          onPointerMove={onTrackPointerMove}
+          onPointerLeave={onTrackPointerLeave}
         >
           <View
             ref={sliderTrackRef}
@@ -435,11 +456,14 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
                       : isRangeHovered
                         ? "grab"
                         : "ew-resize",
+                    touchAction: "none",
                   } as any,
                 ]}
-                onMouseDown={onRangeMouseDown}
-                onMouseEnter={() => setIsRangeHovered(true)}
-                onMouseLeave={() => setIsRangeHovered(false)}
+                onPointerDown={onRangePointerDown}
+                onPointerEnter={(e: any) => {
+                  if (isMousePointer(e)) setIsRangeHovered(true);
+                }}
+                onPointerLeave={() => setIsRangeHovered(false)}
               />
             )}
 
@@ -492,11 +516,14 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
                   left: `${minPosition}%`,
                   transform: [{ translateX: -28 }],
                   cursor: isMinSliding ? "grabbing" : "grab",
+                  touchAction: "none",
                 } as any,
               ]}
-              onMouseDown={onMinMouseDown}
-              onMouseEnter={() => setIsMinHovered(true)}
-              onMouseLeave={() => setIsMinHovered(false)}
+              onPointerDown={onMinPointerDown}
+              onPointerEnter={(e: any) => {
+                if (isMousePointer(e)) setIsMinHovered(true);
+              }}
+              onPointerLeave={() => setIsMinHovered(false)}
             >
               <View
                 style={[
@@ -517,11 +544,14 @@ export const RangeSlider: React.FC<RangeSliderProps> = ({
                     left: `${maxPosition}%`,
                     transform: [{ translateX: -28 }],
                     cursor: isMaxSliding ? "grabbing" : "grab",
+                    touchAction: "none",
                   } as any,
                 ]}
-                onMouseDown={onMaxMouseDown}
-                onMouseEnter={() => setIsMaxHovered(true)}
-                onMouseLeave={() => setIsMaxHovered(false)}
+                onPointerDown={onMaxPointerDown}
+                onPointerEnter={(e: any) => {
+                  if (isMousePointer(e)) setIsMaxHovered(true);
+                }}
+                onPointerLeave={() => setIsMaxHovered(false)}
               >
                 <View
                   style={[
