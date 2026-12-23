@@ -37,9 +37,11 @@ import {
 } from "../utils/csvColumnKeys";
 import {
   CsvFormatOptions,
+  CsvOutputColumn,
   CsvTable,
   buildCsvOutputColumns,
   buildCsvTable,
+  formatColumnForClipboard,
   formatCropForClipboard,
   formatCropForCSV,
   formatCropForTxt,
@@ -81,44 +83,75 @@ interface SortHeaderCellProps {
   icon: IconName;
   active: boolean;
   onPress: () => void;
+  onCopy: () => void;
+  copied: boolean;
 }
 
-// The whole header cell is the sort control; the arrow only shows the state.
+// The label and arrow are the sort control; the copy icon beside it is a
+// separate control so pressing it never changes the sort.
 const SortHeaderCell: React.FC<SortHeaderCellProps> = ({
   label,
   icon,
   active,
   onPress,
+  onCopy,
+  copied,
 }) => {
   const { colours } = useTheme();
   const shared = csvPreviewStyles(colours);
-  const { handlers, getInteractionStyle } = useControlInteraction();
+  const sortInteraction = useControlInteraction();
+  const copyInteraction = useControlInteraction();
 
   return (
-    <Pressable
-      {...handlers}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Sort by ${label}`}
-      accessibilityState={{ selected: active }}
-      style={({ pressed }) => [
-        shared.csvHeaderCell,
-        getInteractionStyle({
-          pressed,
-          disabled: false,
-          tintColour: colours.text,
-          focusColour: colours.primary,
-        }),
-      ]}
-    >
-      <Text style={shared.csvHeaderLabel}>{label}</Text>
-      <Ionicons
-        name={icon}
-        size={14}
-        color={active ? colours.primary : colours.idleText}
-        style={active ? undefined : { opacity: 0.6 }}
-      />
-    </Pressable>
+    <View style={shared.csvHeaderCell}>
+      <Pressable
+        {...sortInteraction.handlers}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`Sort by ${label}`}
+        accessibilityState={{ selected: active }}
+        style={({ pressed }) => [
+          shared.csvHeaderSort,
+          sortInteraction.getInteractionStyle({
+            pressed,
+            disabled: false,
+            tintColour: colours.text,
+            focusColour: colours.primary,
+          }),
+        ]}
+      >
+        <Text style={shared.csvHeaderLabel}>{label}</Text>
+        <Ionicons
+          name={icon}
+          size={14}
+          color={active ? colours.primary : colours.idleText}
+          style={active ? undefined : { opacity: 0.6 }}
+        />
+      </Pressable>
+      <Pressable
+        {...copyInteraction.handlers}
+        onPress={onCopy}
+        hitSlop={6}
+        accessibilityRole="button"
+        accessibilityLabel={copied ? `${label} column copied` : `Copy ${label} column`}
+        style={({ pressed }) => [
+          shared.csvHeaderCopy,
+          copyInteraction.getInteractionStyle({
+            pressed,
+            disabled: false,
+            tintColour: colours.text,
+            focusColour: colours.primary,
+          }),
+        ]}
+      >
+        <Ionicons
+          name={copied ? "checkmark-outline" : "copy-outline"}
+          size={14}
+          color={copied ? colours.primary : colours.idleText}
+          style={copied ? undefined : { opacity: 0.6 }}
+        />
+      </Pressable>
+    </View>
   );
 };
 
@@ -218,6 +251,7 @@ const CsvPreview: React.FC<CsvPreviewProps> = ({
   const local = styles(colours);
   const [showConfigPanel, setShowConfigPanel] = useState(false);
   const [copiedTable, setCopiedTable] = useState(false);
+  const [copiedColumnId, setCopiedColumnId] = useState<string | null>(null);
 
   const {
     columns,
@@ -306,6 +340,23 @@ const CsvPreview: React.FC<CsvPreviewProps> = ({
       console.error("Copy table failed", e);
     }
   }, [sortedCrop, columns, formatOptions]);
+
+  // Copies every row of one column (not just the preview rows), in the current sort.
+  const handleCopyColumn = useCallback(
+    async (column: CsvOutputColumn) => {
+      try {
+        await Clipboard.setStringAsync(formatColumnForClipboard(sortedBooks, column));
+        setCopiedColumnId(column.id);
+        setTimeout(
+          () => setCopiedColumnId((current) => (current === column.id ? null : current)),
+          1500,
+        );
+      } catch (e) {
+        console.error("Copy column failed", e);
+      }
+    },
+    [sortedBooks],
+  );
 
   // Cycles one column through ascending, descending, then off.
   const cycleSort = (columnId: string) => {
@@ -445,8 +496,8 @@ const CsvPreview: React.FC<CsvPreviewProps> = ({
               </View>
               <Text style={shared.configHint}>
                 {Platform.OS === "web"
-                  ? "Click a preview header to sort. Drag rows to reorder."
-                  : "Tap a preview header to sort."}
+                  ? "Click a preview header to sort, or its copy icon to copy that column. Drag rows to reorder."
+                  : "Tap a preview header to sort, or its copy icon to copy that column."}
               </Text>
             </View>
 
@@ -672,6 +723,8 @@ const CsvPreview: React.FC<CsvPreviewProps> = ({
                         icon={sortIconFor(column.id, sortKey, sortDirection)}
                         active={sortKey === column.id}
                         onPress={() => cycleSort(column.id)}
+                        onCopy={() => handleCopyColumn(column)}
+                        copied={copiedColumnId === column.id}
                       />
                     ))}
                   </View>

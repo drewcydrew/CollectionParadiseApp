@@ -181,12 +181,23 @@ export const csvPreviewStyles = (colours: typeof lightColours) =>
     csvHeaderCell: {
       width: 160,
       flexDirection: "row",
-      alignItems: "center",
-      gap: 4,
-      paddingHorizontal: 10,
-      paddingVertical: 8,
+      alignItems: "stretch",
       borderRightWidth: 1,
       borderRightColor: colours.border + "40",
+    },
+    csvHeaderSort: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingLeft: 10,
+      paddingRight: 4,
+      paddingVertical: 8,
+    },
+    csvHeaderCopy: {
+      justifyContent: "center",
+      alignItems: "center",
+      paddingHorizontal: 8,
     },
     csvHeaderLabel: {
       flex: 1,

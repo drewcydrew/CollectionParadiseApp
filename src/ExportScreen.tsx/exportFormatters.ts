@@ -1341,6 +1341,18 @@ export const formatCropForClipboard = (
     .join("\r\n");
 };
 
+/**
+ * One column's values, one per line with no header, for pasting into a list or search.
+ * Rows follow the order of `books`, so callers apply any filter and sort first.
+ */
+export const formatColumnForClipboard = (
+  books: readonly Book[],
+  column: CsvOutputColumn,
+): string =>
+  books
+    .map((book) => (column.getValue(book) ?? "").replace(/[\t\r\n]+/g, " "))
+    .join("\r\n");
+
 export const formatCropAsCarousel = (
   crop: Crop,
   config?: {
